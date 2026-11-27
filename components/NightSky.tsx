@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import sky from "@/lib/sky.json";
+import { drawDeer, makeHerd, stepHerd } from "@/lib/deer";
 
 /**
  * The real sky over Jabalpur at 9 pm on the night I was born, drawn like a long-exposure photo
@@ -473,6 +474,38 @@ export default function NightSky() {
       }
 
       hot.forEach((e, n) => { const p = place(n, ct, st, offX, offY, true); if (p) drawHot(p, n, e, ms / 1000); });
+      drawHerd(offX, offY);
+    };
+
+    // The deer stand along the crest of the middle range, dark against the paler far peaks and
+    // the mist behind; the land does not turn with the sky.
+    const herd = makeHerd();
+    const project = (az: number, alt: number, offX: number, offY: number) => {
+      const v = dir(az, alt), Z = dot(v, f), k = (2 * s) / (1 + Z);
+      return { x: ox - offX + k * dot(v, right), y: oy - offY - k * dot(v, up), k };
+    };
+    const ground = (az: number) => midH(az);
+    let herdOnScreen = false;
+    const drawHerd = (offX: number, offY: number) => {
+      herdOnScreen = false;
+      ctx.save();
+      // The same near-black as the middle range they stand on.
+      ctx.fillStyle = ctx.strokeStyle = "rgb(7,8,12)";
+      for (const d of herd) {
+        const p = project(d.az, ground(d.az), offX, offY);
+        if (p.x < -40 || p.x > w + 40 || p.y < -40 || p.y > h + 40) continue;
+        herdOnScreen = true;
+        // Lean with the slope, and face the way it is walking.
+        const a = project(d.az - 0.3, ground(d.az - 0.3), offX, offY), b = project(d.az + 0.3, ground(d.az + 0.3), offX, offY);
+        const face = Math.sign(b.x - a.x) * d.dir;
+        const u = p.k * D * 0.075 * d.size;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.translate(p.x, p.y + u * 0.8);
+        ctx.rotate(Math.atan2(b.y - a.y, b.x - a.x) * 0.6);
+        ctx.scale(u * face, u);
+        drawDeer(ctx, d);
+      }
+      ctx.restore();
     };
 
     // ---- motion: the sky turns, scroll tilts the view, pointer and phone tilt nudge it ----
@@ -574,6 +607,7 @@ export default function NightSky() {
         nextMeteor = ms - start + 3000 + Math.random() * 7000;
       }
       const meteorLive = meteors.some((m) => ms - m.t0 < m.dur);
+      stepHerd(herd, dt / 60);
       const lively = moved || hot.size > 0 || meteorLive;
 
       // The slow turning alone needs only about 30 frames a second; scrolling, the pointer,
@@ -585,7 +619,7 @@ export default function NightSky() {
       if (lively || overlayBusy) {
         drawOverlay(ms, offX, offY, turn.ct, turn.st);
         // One more clean redraw after the last meteor or glow fades, then the layer rests.
-        overlayBusy = hot.size > 0 || meteorLive;
+        overlayBusy = hot.size > 0 || meteorLive || herdOnScreen;
       }
       lastX = offX; lastY = offY;
     };
