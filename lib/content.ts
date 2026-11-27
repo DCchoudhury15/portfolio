@@ -36,7 +36,7 @@ export const projects: Project[] = [
     id: "taintward",
     cat: "DC-001",
     year: "2026",
-    no: "01 · flagship",
+    no: "01",
     title: "Taintward",
     hook: "Lets AI agents use customer data without sending it to the LLM.",
     desc: "AI agents often send customer data like names, SSNs and API keys straight to the AI model. Taintward swaps them for placeholders like <PERSON_1>, so the model never sees the real values, and masks them before they reach APIs or logs. It works as a Python SDK, an MCP gateway or an OpenTelemetry Collector policy.",

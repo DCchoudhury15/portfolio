@@ -31,10 +31,11 @@ a { color: inherit; }
 .night-sky { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
 /* The pine down the right side of the page and the owl that lives in it. */
 .owl-tree { position: absolute; top: 0; right: 0; width: 220px; z-index: 1; pointer-events: none; overflow: visible; }
-.owl-tree .ascii { position: absolute; inset: 0; margin: 0; white-space: pre; text-shadow: 0 0 6px currentColor; letter-spacing: 0; overflow: hidden; user-select: none; }
-.owl-tree .band { overflow: visible; transform-origin: 100% 0; will-change: transform; }
+.owl-tree .tree-art { position: absolute; inset: 0; }
+.owl-tree canvas { position: absolute; left: 0; display: block; }
+.owl-tree .band { transform-origin: 100% 0; will-change: transform; }
 .owl { position: absolute; left: 0; top: 0; z-index: 3; opacity: 0; transition: opacity .6s; will-change: transform; }
-.owl img { display: block; max-width: none; transform-origin: 50% 98%; filter: drop-shadow(0 0 14px rgba(220,232,255,.35)) drop-shadow(0 5px 10px rgba(0,0,0,.55)); }
+.owl img { display: block; max-width: none; transform-origin: 50% 98%; filter: drop-shadow(0 5px 10px rgba(0,0,0,.55)); }
 .owl-hit { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
 .owl.flying .owl-hit { pointer-events: none; }
 .owl.on { opacity: 1; }

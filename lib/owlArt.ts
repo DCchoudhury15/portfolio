@@ -6,8 +6,8 @@
 // perched with eyes shut (for blinking), looking left and right, a cocked head, two preening
 // frames (head dipped to the shoulder, nibbling its feathers), and three wingbeat frames for flying.
 
-export type OwlPose = "perch" | "blink" | "lookL" | "lookR" | "tilt" | "preen1" | "preen2" | "up" | "mid" | "down";
-export const OWL_POSES: OwlPose[] = ["perch", "blink", "lookL", "lookR", "tilt", "preen1", "preen2", "up", "mid", "down"];
+export type OwlPose = "perch" | "blink" | "lookL" | "lookR" | "sideL" | "sideR" | "back" | "tilt" | "preen1" | "preen2" | "up" | "mid" | "down";
+export const OWL_POSES: OwlPose[] = ["perch", "blink", "lookL", "lookR", "sideL", "sideR", "back", "tilt", "preen1", "preen2", "up", "mid", "down"];
 export const OWL_BOX = { w: 520, h: 330, feetY: 306 };
 // The owl is drawn around x = 150, y up to 240; this moves it to the middle of the larger box.
 const SHIFT_X = 110, SHIFT_Y = 70;
@@ -116,13 +116,18 @@ function wing(ctx: CanvasRenderingContext2D, r: () => number) {
   ctx.restore();
 }
 
-// How the head sits in each pose: how far the face has turned (-1 left to 1 right), where the
-// head has moved, how far it has rotated, and whether the eyes are shut.
-const HEAD: Record<OwlPose, { turn: number; dx: number; dy: number; rot: number; shut: boolean }> = {
+// How the head sits in each pose: how far the face has turned (-1 left to 1 right, and past that
+// on its way round to the back), where the head has moved, how far it has rotated, whether the
+// eyes are shut, and whether the owl has twisted its head right round to look behind it.
+type Head = { turn: number; dx: number; dy: number; rot: number; shut: boolean; back?: boolean };
+const HEAD: Record<OwlPose, Head> = {
   perch: { turn: 0, dx: 0, dy: 0, rot: 0, shut: false },
   blink: { turn: 0, dx: 0, dy: 0, rot: 0, shut: true },
   lookL: { turn: -1, dx: -2, dy: 0, rot: -0.06, shut: false },
   lookR: { turn: 1, dx: 2, dy: 0, rot: 0.06, shut: false },
+  sideL: { turn: -1.75, dx: -3, dy: 0, rot: -0.04, shut: false },
+  sideR: { turn: 1.75, dx: 3, dy: 0, rot: 0.04, shut: false },
+  back: { turn: 0, dx: 0, dy: 0, rot: 0, shut: false, back: true },
   tilt: { turn: 0.25, dx: 0, dy: 2, rot: -0.32, shut: false },
   preen1: { turn: 0.9, dx: 7, dy: 12, rot: 0.5, shut: true },
   preen2: { turn: 1, dx: 10, dy: 15, rot: 0.62, shut: true },
@@ -131,8 +136,28 @@ const HEAD: Record<OwlPose, { turn: number; dx: number; dy: number; rot: number;
   down: { turn: 0, dx: 0, dy: 0, rot: 0, shut: false },
 };
 
-// The head: round and white, with dark specks on the crown and the face turned by `turn`.
-function drawHead(ctx: CanvasRenderingContext2D, r: () => number, turn: number, shut: boolean) {
+// How much bigger than life-size the eyes are drawn, for a wide-eyed owl's stare.
+const EYE = 2;
+const RING = 1.5; // the feather rings round the eyes grow less, so they stay inside the head
+
+// A broad, flat-topped head with squared corners under the tufts, and a full lower lobe that lies
+// over the shoulders, so head and body blend into one shape with no neck.
+function headShape(ctx: CanvasRenderingContext2D) {
+  ctx.beginPath();
+  ctx.moveTo(150, 52);
+  ctx.bezierCurveTo(134, 51, 118, 48, 104, 42);
+  ctx.bezierCurveTo(101, 58, 100, 82, 101, 100);
+  ctx.bezierCurveTo(102, 116, 108, 128, 120, 135);
+  ctx.bezierCurveTo(138, 142, 162, 142, 180, 135);
+  ctx.bezierCurveTo(192, 128, 198, 116, 199, 100);
+  ctx.bezierCurveTo(200, 82, 199, 58, 196, 42);
+  ctx.bezierCurveTo(182, 48, 166, 51, 150, 52);
+  ctx.closePath();
+}
+
+// The head: round and white, with dark specks on the crown and the face turned by `turn`. With
+// `back`, the owl has twisted its head right round and we see only the back of it.
+function drawHead(ctx: CanvasRenderingContext2D, r: () => number, turn: number, shut: boolean, back = false) {
   const face = (x: number) => 150 + (x - 150) * (1 - 0.22 * Math.abs(turn)) + turn * 16;
   // Ear tufts: a few stiff, pointed feathers at each top corner of the head, streaked dark
   // down the middle. Drawn first so the head covers their roots.
@@ -155,18 +180,7 @@ function drawHead(ctx: CanvasRenderingContext2D, r: () => number, turn: number, 
     }
   }
   ctx.save();
-  // A broad, flat-topped head with squared corners under the tufts, and a full lower lobe that
-  // lies over the shoulders, so head and body blend into one shape with no neck.
-  ctx.beginPath();
-  ctx.moveTo(150, 52);
-  ctx.bezierCurveTo(134, 51, 118, 48, 104, 42);
-  ctx.bezierCurveTo(101, 58, 100, 82, 101, 100);
-  ctx.bezierCurveTo(102, 116, 108, 128, 120, 135);
-  ctx.bezierCurveTo(138, 142, 162, 142, 180, 135);
-  ctx.bezierCurveTo(192, 128, 198, 116, 199, 100);
-  ctx.bezierCurveTo(200, 82, 199, 58, 196, 42);
-  ctx.bezierCurveTo(182, 48, 166, 51, 150, 52);
-  ctx.closePath();
+  headShape(ctx);
   const base = ctx.createRadialGradient(134, 66, 6, 150, 96, 70);
   base.addColorStop(0, "#ffffff"); base.addColorStop(0.65, "#f4f3ef"); base.addColorStop(1, "#e2dfd8");
   ctx.fillStyle = base; ctx.fill();
@@ -190,16 +204,31 @@ function drawHead(ctx: CanvasRenderingContext2D, r: () => number, turn: number, 
   }
   ctx.restore();
 
+  if (back) {
+    // The back of the head: more dark flecks all over, and a soft shadow down the nape.
+    ctx.save();
+    headShape(ctx); ctx.clip();
+    for (let k = 0; k < 34; k++) spot(ctx, 112 + r() * 76, 60 + r() * 70, 1.2 + r() * 1, (r() - 0.5) * 0.5, 0.65);
+    const nape = ctx.createLinearGradient(0, 70, 0, 140);
+    nape.addColorStop(0, "rgba(120,114,104,0)"); nape.addColorStop(1, "rgba(120,114,104,.25)");
+    ctx.fillStyle = nape; ctx.fillRect(100, 70, 100, 72);
+    ctx.restore();
+    return;
+  }
+  // The face is kept inside the head, so as it turns far round it slides out of sight at the edge.
+  ctx.save();
+  headShape(ctx); ctx.clip();
+
   // The facial disc: fine feathers radiating from each eye.
   ctx.save();
   ctx.lineCap = "round";
-  for (const x of [134, 166]) {
+  for (const x of [128, 172]) {
     const ex = face(x);
-    const pit = ctx.createRadialGradient(ex, 93, 6, ex, 93, 17);
+    const pit = ctx.createRadialGradient(ex, 93, 6 * RING, ex, 93, 17 * RING);
     pit.addColorStop(0, "rgba(120,112,100,.35)"); pit.addColorStop(1, "rgba(120,112,100,0)");
-    ctx.fillStyle = pit; ctx.beginPath(); ctx.arc(ex, 93, 17, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = pit; ctx.beginPath(); ctx.arc(ex, 93, 17 * RING, 0, Math.PI * 2); ctx.fill();
     for (let k = 0; k < 40; k++) {
-      const a = (k / 40) * Math.PI * 2, r0 = 10, r1 = 16 + r() * 6;
+      const a = (k / 40) * Math.PI * 2, r0 = 10 * RING, r1 = (16 + r() * 6) * RING;
       ctx.strokeStyle = `rgba(190,184,174,${0.25 + r() * 0.2})`; ctx.lineWidth = 0.7;
       ctx.beginPath(); ctx.moveTo(ex + Math.cos(a) * r0, 93 + Math.sin(a) * r0); ctx.lineTo(ex + Math.cos(a) * r1, 93 + Math.sin(a) * r1); ctx.stroke();
     }
@@ -208,11 +237,11 @@ function drawHead(ctx: CanvasRenderingContext2D, r: () => number, turn: number, 
 
   // The eyes: orange-yellow irises with big pupils, deep under the brows. The far eye looks
   // smaller as the head turns.
-  for (const x of [134, 166]) {
+  for (const x of [128, 172]) {
     const ex = face(x), inward = x < 150 ? 1 : -1;
     const far = turn * inward < 0 ? 1 - 0.18 * Math.abs(turn) : 1;
     ctx.save();
-    ctx.translate(ex, 93); ctx.scale(far, 1); ctx.translate(-ex, -93);
+    ctx.translate(ex, 93); ctx.scale(far * EYE, EYE); ctx.translate(-ex, -93);
     ctx.beginPath(); ctx.arc(ex, 93, 8.4, 0, Math.PI * 2); ctx.fillStyle = "#15100a"; ctx.fill();
     ctx.beginPath(); ctx.arc(ex, 93, 7.4, 0, Math.PI * 2); ctx.clip();
     if (shut) {
@@ -234,6 +263,7 @@ function drawHead(ctx: CanvasRenderingContext2D, r: () => number, turn: number, 
     ctx.restore();
     // The heavy upper lid: white feathers cutting across the top of the eye, lower towards the beak.
     ctx.save();
+    ctx.translate(ex, 93); ctx.scale(EYE, EYE); ctx.translate(-ex, -93);
     ctx.fillStyle = "#f3f1ec";
     ctx.beginPath();
     ctx.moveTo(ex - 11, 78); ctx.lineTo(ex + 11, 78);
@@ -280,6 +310,7 @@ function drawHead(ctx: CanvasRenderingContext2D, r: () => number, turn: number, 
     ctx.strokeStyle = `rgba(250,249,246,${0.6 + r() * 0.4})`; ctx.lineWidth = 0.9;
     ctx.beginPath(); ctx.moveTo(sx, sy); ctx.quadraticCurveTo(sx + dir * 2, sy + len * 0.6, sx + dir * (1 + r() * 3), sy + len); ctx.stroke();
   }
+  ctx.restore();
 }
 
 // Narrows a drawing around the owl's centre line, to keep it slim.
@@ -389,7 +420,7 @@ export function drawOwl(ctx: CanvasRenderingContext2D, pose: OwlPose) {
   ctx.save();
   ctx.translate(150 + head.dx, 120 + head.dy); ctx.rotate(head.rot); ctx.translate(-150, -120);
   slim(ctx, 0.97);
-  drawHead(ctx, rng(19), head.turn, head.shut);
+  drawHead(ctx, rng(19), head.turn, head.shut, head.back);
   ctx.restore();
 
   ctx.restore();

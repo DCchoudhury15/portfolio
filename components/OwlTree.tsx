@@ -5,37 +5,28 @@ import { drawOwl, OWL_BOX, OWL_POSES, type OwlPose } from "@/lib/owlArt";
 import { playOwl, type OwlCall } from "@/lib/hoot";
 
 /**
- * A tall pine down the right side of the page, drawn in fine ASCII characters like an engraving,
- * starting where the hero ends, and a snowy owl that lives in it. As you scroll, the owl flies
- * down (or back up) to the branch nearest the middle of the screen and perches there.
+ * A tall pine down the right side of the page, starting where the hero ends, and a snowy owl that
+ * lives in it. As you scroll, the owl flies down (or back up) to the branch nearest the middle of
+ * the screen and perches there.
  *
- * The pine is first painted with shading on a hidden canvas, then each small cell of it becomes
- * one character: denser characters where the paint is brighter, in a dark brown or dark green
- * tint taken from the paint underneath. On phones and tablets the tree and owl are drawn
- * smaller, in a narrow strip at the right edge.
+ * The tree is a spruce seen at night: a ragged near-black silhouette that blends into the dark
+ * sky, like the mountains behind the page. It is painted once, then cut into strips so the needles
+ * can sway. On
+ * phones and tablets the tree and owl are drawn smaller, in a narrow strip at the right edge.
  */
 
 const W = 220; // width of the tree strip, in CSS pixels
-const FONT = 7, LINE = 8; // character size and row height, in CSS pixels
-const MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace";
-const RAMP = " .,:;-=+*#%@"; // from faint to dense
 const TX = W - 40; // centre of the trunk
 const CROWN = 240; // height of the crown at the top
 const GAP = 235; // usual space between the branches the owl uses
 const PERCH_T = 0.5; // how far out along a branch the owl sits
-// The owl is painted at OWL_SCALE CSS pixels per unit of its drawing box; its feet are at the bottom middle.
 // Sizes for wide screens, and a smaller tree and owl for phones and tablets (under 1100px), where
-// they sit in a narrow strip at the right edge: k scales the whole tree, font and line are the
-// character size and row height, and owl is the owl's CSS pixels per unit of its drawing box.
-// owlFont and owlLine are the (finer) character size and row height the owl is drawn in.
-type Size = { k: number; font: number; line: number; owl: number; owlFont: number; owlLine: number };
-const WIDE: Size = { k: 1, font: FONT, line: LINE, owl: 0.56, owlFont: 4, owlLine: 4 };
-const SMALL: Size = { k: 0.32, font: 4, line: 5, owl: 0.23, owlFont: 3, owlLine: 3 };
-const BAND = 36; // rows of needles that sway together in the wind
-const GREENS = 3; // the last three tints are the needles
-
-// The tints, darkest first: blackish browns for the wood, near-black greens for the needles.
-const TINTS = ["#4c3727", "#70523a", "#987454", "#2a4d33", "#3e6c47", "#5b9465"];
+// they sit in a narrow strip at the right edge: k scales the whole tree, and owl is the owl's CSS
+// pixels per unit of its drawing box.
+type Size = { k: number; owl: number };
+const WIDE: Size = { k: 1, owl: 0.56 };
+const SMALL: Size = { k: 0.32, owl: 0.23 };
+const BAND = 288; // height of each strip of the tree, in CSS pixels; each strip of needles sways on its own
 
 type Perch = { x: number; y: number };
 // The owl's body inside its drawing box, the part that answers clicks.
@@ -52,183 +43,180 @@ function rng(seed: number) {
 }
 
 /** Paints the shaded pine and returns where the owl can perch. */
-function paintTree(ctx: CanvasRenderingContext2D, height: number) {
+/**
+ * Paints a spruce like one seen against the night sky: a ragged, uneven outline of drooping,
+ * clumpy branches that sag at the tips, a thin spire at the top, and needles in near-black
+ * greens. The wood goes on one canvas and the needles on another (the needles sway). Returns
+ * where the owl can perch.
+ */
+function paintTree(wood: CanvasRenderingContext2D, ctx: CanvasRenderingContext2D, height: number) {
   const r = rng(1729);
+  // Needles are collected into a few paths, one per shade, and stroked at the end: far faster
+  // than stroking each of the many thousand needles on its own.
+  const shades = [new Path2D(), new Path2D(), new Path2D()];
+  // The owl's branches, drawn last over the needles so you can see what it stands on.
+  const limbs: { x: number; y: number }[][] = [];
 
-  // A drooping bough of needles hanging from (px, py), lit from the upper left.
-  const bough = (px: number, py: number, size: number) => {
-    const drop = (30 + r() * 24) * size, spread = 26 * size;
-    const g = ctx.createLinearGradient(px, py - 4, px, py + drop);
-    g.addColorStop(0, "#5f8a55"); g.addColorStop(0.45, "#2f5233"); g.addColorStop(1, "#0b170e");
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.moveTo(px + spread, py - 4);
-    ctx.bezierCurveTo(px + spread * 0.6, py + drop * 0.7, px - spread * 0.2, py + drop, px - spread * 1.1, py + drop * 0.85);
-    ctx.bezierCurveTo(px - spread * 0.7, py + drop * 0.4, px - spread * 0.4, py + 2, px - spread * 0.2, py - 3);
-    ctx.closePath(); ctx.fill();
-    ctx.lineCap = "round";
-    for (let k = 0; k < 26; k++) {
-      const ang = Math.PI * (0.3 + 0.75 * r()), len = (14 + r() * 24) * size;
-      const sx = px + (r() - 0.5) * 14 * size, sy = py + r() * drop * 0.6;
-      ctx.strokeStyle = r() < 0.15 ? "#6b4b30" : r() < 0.5 ? "#7da86f" : "#3c6640";
-      ctx.lineWidth = 1.2;
-      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + Math.cos(ang) * len, sy + Math.sin(ang) * len); ctx.stroke();
+  // Fuzz of needles along a twig from (x, y), heading `ang`, `len` long. Needles point forward and
+  // out to both sides, and hang a little; the upper side gets the lighter shade.
+  const twig = (x: number, y: number, ang: number, len: number, sag: number, clearTop = -1) => {
+    const steps = Math.max(2, Math.round(len / 2.2));
+    let px = x, py = y;
+    for (let k = 0; k <= steps; k++) {
+      const t = k / steps, a = ang + sag * t; // the twig bends down towards its tip
+      px = x + Math.cos(ang) * len * t; py = y + Math.sin(ang) * len * t + sag * len * t * t * 0.5;
+      const thick = 1 - t * 0.55;
+      for (let n = 0; n < 3; n++) {
+        const up = n === 0;
+        if (up && clearTop >= 0 && Math.abs(t - clearTop) < 0.12) continue; // a clear spot for the owl's feet
+        const side = up ? -1 : 1;
+        const na = a + side * (0.7 + r() * 0.8) + (r() - 0.5) * 0.4 + (up ? 0 : 0.25);
+        const nl = (4 + r() * 6) * thick;
+        const path = shades[up ? 2 : n === 1 ? 1 : 0];
+        path.moveTo(px, py); path.lineTo(px + Math.cos(na) * nl, py + Math.sin(na) * nl);
+      }
+    }
+    return { x: px, y: py };
+  };
+
+  // A branch out of the trunk at height y, to the left (dir -1) or right (dir 1): a sagging main
+  // twig with side twigs that get shorter towards the tip, all furred with needles.
+  const branch = (y: number, len: number, dir: number, perch = false) => {
+    const ang = dir < 0 ? Math.PI - (perch ? 0.08 : 0.12 + r() * 0.35) : (0.1 + r() * 0.35);
+    const sag = perch ? 0.12 : 0.35 + r() * 0.55;
+    const x0 = TX + dir * 4;
+    // The woody limb, mostly hidden under the needles.
+    wood.strokeStyle = "#0a0705"; wood.lineWidth = perch ? 3.2 : 2; wood.lineCap = "round";
+    wood.beginPath(); wood.moveTo(x0, y);
+    for (let t = 0.1; t <= 1.001; t += 0.1) wood.lineTo(x0 + Math.cos(ang) * len * t, y + Math.sin(ang) * len * t + sag * len * t * t * 0.5);
+    wood.stroke();
+    if (perch) {
+      const pts: { x: number; y: number }[] = [];
+      for (let t = 0; t <= 0.8; t += 0.05) pts.push({ x: x0 + Math.cos(ang) * len * t, y: y + Math.sin(ang) * len * t + sag * len * t * t * 0.5 });
+      limbs.push(pts);
+    }
+    twig(x0, y, ang, len, sag, perch ? PERCH_T : -1);
+    for (let t = 0.15; t < 0.95; t += 0.13 + r() * 0.12) {
+      const bx = x0 + Math.cos(ang) * len * t, by = y + Math.sin(ang) * len * t + sag * len * t * t * 0.5;
+      const sl = len * (0.22 + r() * 0.25) * (1 - t * 0.6);
+      // Side twigs fan forward and droop, one above and one below the main twig.
+      if (!(perch && Math.abs(t - PERCH_T) < 0.15)) twig(bx, by, ang - dir * (0.4 + r() * 0.5), sl, 0.4);
+      twig(bx, by, ang + dir * (0.5 + r() * 0.3), sl * 1.1, 0.5);
     }
   };
 
-  // A branch: a tapering limb out from the trunk with boughs hanging all along it.
-  const branch = (y: number, len: number, droop: number, perch: boolean) => {
-    const x1 = TX - 14 - len, y1 = y + droop;
-    const g = ctx.createLinearGradient(0, y - 8, 0, y + 10);
-    g.addColorStop(0, "#8a6646"); g.addColorStop(1, "#2a1b11");
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.moveTo(TX - 14, y - 8);
-    ctx.quadraticCurveTo(TX - 14 - len * 0.5, y - 6, x1, y1 - 1.5);
-    ctx.lineTo(x1, y1 + 1.5);
-    ctx.quadraticCurveTo(TX - 14 - len * 0.5, y + 8, TX - 14, y + 10);
-    ctx.closePath(); ctx.fill();
-    for (let t = 0.05; t <= 1.04; t += 0.07) {
-      if (perch && Math.abs(t - PERCH_T) < 0.1) continue; // leave the owl's spot clear on top
-      bough(TX - 14 - len * t, y + droop * t, (1.1 - 0.55 * t) * (perch ? 1 : 0.8));
-    }
-  };
+  // The trunk: dark bark, tapering to the spire, mostly hidden by branches.
+  wood.fillStyle = "#080504";
+  wood.beginPath();
+  wood.moveTo(TX - 1.5, 0); wood.lineTo(TX + 1.5, 0); wood.lineTo(TX + 9, CROWN + 300); wood.lineTo(TX + 10, height);
+  wood.lineTo(TX - 10, height); wood.lineTo(TX - 9, CROWN + 300);
+  wood.closePath(); wood.fill();
 
-  // The trunk, rounded by its shading, with deep grooves in the bark.
-  const tg = ctx.createLinearGradient(TX - 28, 0, TX + 28, 0);
-  tg.addColorStop(0, "#140d08"); tg.addColorStop(0.3, "#7a5a3e"); tg.addColorStop(0.55, "#5a402b"); tg.addColorStop(1, "#110a06");
-  ctx.fillStyle = tg;
-  ctx.beginPath();
-  ctx.moveTo(TX - 6, 0); ctx.lineTo(TX + 6, 0); ctx.lineTo(TX + 28, CROWN + 400); ctx.lineTo(TX + 28, height); ctx.lineTo(TX - 28, height); ctx.lineTo(TX - 28, CROWN + 400);
-  ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = "#0d0805"; ctx.lineWidth = 2;
-  for (let k = 0; k < 10; k++) {
-    let x = TX - 24 + k * 5.3;
-    ctx.beginPath(); ctx.moveTo(x, CROWN);
-    for (let y = CROWN; y <= height; y += 30) { x += (r() - 0.5) * 3; ctx.lineTo(x, y); }
-    ctx.stroke();
+  // The spire: a thin leader with small upturned tufts.
+  for (let y = 2; y < 40; y += 5) {
+    twig(TX, y, -Math.PI / 2 - 0.9 - r() * 0.4, 5 + y * 0.25, 0.3);
+    twig(TX, y, -Math.PI / 2 + 0.9 + r() * 0.4, 5 + y * 0.25, 0.3);
   }
 
-  // The crown: tiers of boughs widening from a point at the top.
-  for (let y = 4; y < CROWN + 40; y += 24) {
-    const reach = 6 + y * 0.38;
-    for (let x = TX + 10; x > TX - reach; x -= 22) bough(x, y, 0.35 + y / (CROWN * 2.4));
+  // Branches all the way down, close together and uneven: the outline widens like a cone near the
+  // top and then stays ragged, with the odd short or missing branch leaving a gap.
+  const perchYs: number[] = [];
+  for (let y = CROWN + 90 + r() * 30; y < height - 150; y += GAP * (0.85 + 0.3 * r())) perchYs.push(y);
+  const nearPerch = (y: number) => perchYs.some((p) => Math.abs(p - y) < 14);
+  for (let y = 30; y < height - 10; y += 11 + r() * 16) {
+    if (nearPerch(y)) continue;
+    const cone = Math.min(1, y / (CROWN + 80));
+    const roll = r();
+    // Branch lengths vary a lot, so the outline is ragged, with clumps and gaps of sky between them.
+    const len = (roll < 0.18 ? 0.3 : roll < 0.4 ? 0.6 : 0.85 + r() * 0.6) * (14 + 120 * cone);
+    branch(y, len, -1);
+    if (r() < 0.55) branch(y + 3, len * (0.25 + r() * 0.15), 1);
   }
 
+  // The owl's branches: long, level and strong.
   const perches: Perch[] = [];
-  for (let y = CROWN + 90 + r() * 30; y < height - 150; y += GAP * (0.85 + 0.3 * r())) {
-    const len = 100 + r() * 35, droop = 12 + r() * 16;
-    // A smaller branch between this one and the next, drawn first so it sits behind.
-    branch(y + GAP / 2 + (r() - 0.5) * 30, 60 + r() * 30, 10 + r() * 10, false);
-    branch(y, len, droop, true);
-    perches.push({ x: TX - 14 - len * PERCH_T, y: y - 7 + (droop + 6) * PERCH_T });
+  for (const y of perchYs) {
+    const len = 118 + r() * 30;
+    branch(y, len, -1, true);
+    const ang = Math.PI - 0.08, sag = 0.12, x0 = TX - 4;
+    perches.push({ x: x0 + Math.cos(ang) * len * PERCH_T, y: y + Math.sin(ang) * len * PERCH_T + sag * len * PERCH_T * PERCH_T * 0.5 - 4 });
   }
-  // Tufts of needles on the side of the trunk, so it looks full.
-  for (let y = CROWN + 40; y < height; y += 34 + r() * 30) bough(TX - 24, y, 0.45);
+
+  // Needles, darkest first; the lighter shade only on top, where a little moonlight falls.
+  ctx.lineCap = "round"; ctx.lineWidth = 1.3;
+  ["#030403", "#040504", "#060907"].forEach((colour, i) => { ctx.strokeStyle = colour; ctx.stroke(shades[i]); });
+  // The owl's branches: dark bark, tapering, with moonlight along the top.
+  for (const pts of limbs) {
+    for (const [colour, width, dy] of [["#120c08", 4.2, 0], ["#261c14", 1.3, -1.6]] as const) {
+      ctx.strokeStyle = colour; ctx.lineWidth = width;
+      ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y + dy) : ctx.moveTo(p.x, p.y + dy))); ctx.stroke();
+    }
+  }
   return perches;
 }
 
-/** Turns the painting into characters: one block of text per tint, all laid exactly on top of each other. */
-function toAscii(ctx: CanvasRenderingContext2D, width: number, height: number, cw: number, line: number) {
-  const cols = Math.floor(width / cw), rows = Math.floor(height / line);
-  const px = ctx.getImageData(0, 0, width, height).data;
-  const layers = TINTS.map(() => Array.from({ length: rows }, () => new Array<string>(cols).fill(" ")));
-  for (let row = 0; row < rows; row++) {
-    const y0 = row * line, y1 = y0 + line;
-    for (let col = 0; col < cols; col++) {
-      const x0 = Math.floor(col * cw), x1 = Math.floor((col + 1) * cw);
-      let R = 0, G = 0, B = 0, A = 0, n = 0;
-      for (let y = y0; y < y1; y += 2) for (let x = x0; x < x1; x++) {
-        const o = (y * width + x) * 4, a = px[o + 3] / 255;
-        R += px[o] * a; G += px[o + 1] * a; B += px[o + 2] * a; A += a; n++;
-      }
-      const cover = A / n;
-      if (cover < 0.12) continue;
-      R /= A; G /= A; B /= A;
-      const lum = (0.3 * R + 0.59 * G + 0.11 * B) / 255;
-      const v = Math.min(1, cover * (0.25 + 1.5 * lum));
-      const ch = RAMP[Math.max(1, Math.round(v * (RAMP.length - 1)))];
-      const level = lum < 0.12 ? 0 : lum < 0.26 ? 1 : 2;
-      layers[(G > R * 1.08 ? 3 : 0) + level][row][col] = ch;
-    }
+/** Cuts one painted layer into strips, so each strip of needles can sway on its own. */
+function strips(src: HTMLCanvasElement, cssWidth: number, cssHeight: number, dpr: number, sway: boolean) {
+  const bands: HTMLCanvasElement[] = [];
+  const w = src.width;
+  for (let y = 0; y < cssHeight; y += BAND) {
+    const hCss = Math.min(BAND, cssHeight - y), sy = Math.round(y * dpr), h = Math.round(hCss * dpr);
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    const ctx = c.getContext("2d")!;
+    // Drawn with a slight blur, so the needles read as soft clumps rather than sharp bristles. The
+    // slice is a little taller than the strip, so the blur has real neighbours at its edges.
+    const m = Math.round(6 * dpr);
+    if ("filter" in ctx) ctx.filter = `blur(${(0.9 * dpr).toFixed(1)}px)`;
+    ctx.drawImage(src, 0, sy - m, w, h + 2 * m, 0, -m, w, h + 2 * m);
+    ctx.filter = "none";
+    c.className = sway ? "band" : "wood";
+    c.dataset.y = String(y);
+    c.dataset.i = String(y / BAND);
+    Object.assign(c.style, { top: `${y}px`, width: `${cssWidth}px`, height: `${hCss}px` });
+    bands.push(c);
   }
-  // Wood is one block per tint. Needles are cut into bands, so each band can sway on its own.
-  return layers.map((rowsOf, i) => {
-    const lines = rowsOf.map((line) => line.join(""));
-    if (i < TINTS.length - GREENS) return [lines.join("\n")];
-    const bands: string[] = [];
-    for (let b = 0; b < lines.length; b += BAND) bands.push(lines.slice(b, b + BAND).join("\n"));
-    return bands;
-  });
+  return bands;
 }
 
-/**
- * Paints one pose of the owl, then redraws it in characters like the tree: dense characters in
- * white where the feathers are bright, sparse grey ones for the dark spots, and gold for the eyes.
- * Returns it as an image, drawn at twice the size for sharp text on high-density screens.
- */
-function asciiOwl(pose: OwlPose, size: Size) {
-  const S = 2, scale = size.owl * S;
-  const w = Math.round(OWL_BOX.w * scale), h = Math.round(OWL_BOX.h * scale);
-  const paint = document.createElement("canvas");
-  paint.width = w; paint.height = h;
-  const pc = paint.getContext("2d", { willReadFrequently: true })!;
-  pc.scale(scale, scale);
-  drawOwl(pc, pose);
-  const px = pc.getImageData(0, 0, w, h).data;
-
-  const out = document.createElement("canvas");
-  out.width = w; out.height = h;
-  const oc = out.getContext("2d")!;
-  oc.scale(S, S);
-  oc.font = `${size.owlFont}px ${MONO}`;
-  oc.textBaseline = "top";
-  const cw = oc.measureText("M").width || size.owlFont * 0.6, line = size.owlLine;
-  const cols = Math.floor(w / S / cw), rows = Math.floor(h / S / line);
-  for (let row = 0; row < rows; row++) {
-    const y0 = Math.floor(row * line * S), y1 = Math.floor((row + 1) * line * S);
-    for (let col = 0; col < cols; col++) {
-      const x0 = Math.floor(col * cw * S), x1 = Math.floor((col + 1) * cw * S);
-      let R = 0, G = 0, B = 0, A = 0, n = 0, yellow = 0;
-      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
-        const o = (y * w + x) * 4, a = px[o + 3] / 255;
-        R += px[o] * a; G += px[o + 1] * a; B += px[o + 2] * a; A += a; n++;
-        if (px[o] > 150 && px[o] - px[o + 2] > 90) yellow++;
-      }
-      const cover = A / n;
-      if (cover < 0.15) continue;
-      R /= A; G /= A; B /= A;
-      const lum = (0.3 * R + 0.59 * G + 0.11 * B) / 255;
-      const gold = yellow / n > 0.18; // the irises
-      const v = gold ? 1 : Math.min(1, cover * (0.1 + 1.05 * lum * lum));
-      const ch = RAMP[Math.max(1, Math.round(v * (RAMP.length - 1)))];
-      // Brighten the paint a little so the characters glow against the night.
-      const lift = (c: number) => Math.round(Math.min(255, 185 + c * 0.75));
-      oc.fillStyle = gold ? "#ffc53a" : `rgb(${lift(R)},${lift(G)},${lift(B)})`;
-      // Drawn twice: the thin glyphs stay thin but their soft edges come out solid white, not grey.
-      oc.fillText(ch, col * cw, row * line);
-      if (!gold) oc.fillText(ch, col * cw, row * line);
-    }
-  }
-  return out.toDataURL("image/png");
+/** Paints one pose of the snowy owl, lit by the same cool moonlight as the tree. */
+function paintOwl(pose: OwlPose, size: Size) {
+  const scale = size.owl * 2;
+  const c = document.createElement("canvas");
+  c.width = Math.round(OWL_BOX.w * scale); c.height = Math.round(OWL_BOX.h * scale);
+  const ctx = c.getContext("2d")!;
+  ctx.scale(scale, scale);
+  drawOwl(ctx, pose);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalCompositeOperation = "source-atop";
+  ctx.fillStyle = "rgba(70,92,150,.12)";
+  ctx.fillRect(0, 0, c.width, c.height);
+  return c.toDataURL("image/png");
 }
 
 export default function OwlTree() {
-  const [tree, setTree] = useState<{ top: number; height: number; size: Size; layers: string[][]; perches: Perch[] } | null>(null);
+  const [tree, setTree] = useState<{ top: number; height: number; size: Size; strips: HTMLCanvasElement[]; perches: Perch[] } | null>(null);
   const [frames, setFrames] = useState<Record<OwlPose, string> | null>(null);
   const owlRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   const hitRef = useRef<HTMLButtonElement>(null);
   const treeRef = useRef<HTMLDivElement>(null);
+  const artRef = useRef<HTMLDivElement>(null);
 
-  // Draw the owl's poses in characters once for each tree size.
+  // Paint the owl's poses once for each tree size.
   const owlSize = tree?.size;
   useEffect(() => {
     if (!owlSize) return;
     const out = {} as Record<OwlPose, string>;
-    for (const pose of OWL_POSES) out[pose] = asciiOwl(pose, owlSize);
+    for (const pose of OWL_POSES) out[pose] = paintOwl(pose, owlSize);
     setFrames(out);
   }, [owlSize]);
+
+  // Put the tree's strips on the page.
+  useEffect(() => {
+    const art = artRef.current;
+    if (tree && art) art.replaceChildren(...tree.strips);
+  }, [tree]);
 
   // The needles blow in the wind while you scroll: each band sways a little behind the one above,
   // harder the faster you scroll, then settles. The trunk and branches stay still.
@@ -243,7 +231,7 @@ export default function OwlTree() {
       const top = scrollY - tree.top - 200, bottom = scrollY - tree.top + innerHeight + 200;
       for (const el of bands) {
         const y = Number(el.dataset.y), i = Number(el.dataset.i);
-        if (y + BAND * tree.size.line < top || y > bottom) continue;
+        if (y + BAND < top || y > bottom) continue;
         const phase = t * 4.2 - i * 0.55;
         el.style.transform = `translateX(${(-wind * (0.6 + 0.4 * Math.sin(phase)) * 5).toFixed(2)}px) skewX(${(wind * Math.sin(phase + 0.8) * 4).toFixed(2)}deg)`;
       }
@@ -263,7 +251,6 @@ export default function OwlTree() {
   useEffect(() => {
     const main = document.querySelector("main"), hero = document.querySelector(".hero");
     if (!main) return;
-    const mono = document.createElement("canvas").getContext("2d")!;
     let last = "";
     const build = () => {
       const size = innerWidth < 1100 ? SMALL : WIDE;
@@ -271,16 +258,20 @@ export default function OwlTree() {
       const height = Math.round(main.getBoundingClientRect().bottom + scrollY) - top;
       if (height < 400 || `${top}:${height}:${size.k}` === last) return;
       last = `${top}:${height}:${size.k}`;
-      mono.font = `${size.font}px ${MONO}`;
-      const cw = mono.measureText("M").width || size.font * 0.6;
-      // Paint at full size, scaled down to fit the strip.
+      // Paint at full size, scaled down to fit the strip, sharp on high-density screens.
+      const dpr = Math.min(2, devicePixelRatio || 1);
       const width = Math.round(W * size.k);
-      const canvas = document.createElement("canvas");
-      canvas.width = width; canvas.height = height;
-      const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
-      ctx.scale(size.k, size.k);
-      const perches = paintTree(ctx, height / size.k).map((p) => ({ x: p.x * size.k, y: p.y * size.k }));
-      setTree({ top, height, size, layers: toAscii(ctx, width, height, cw, size.line), perches });
+      const layer = () => {
+        const c = document.createElement("canvas");
+        c.width = Math.round(width * dpr); c.height = Math.round(height * dpr);
+        const ctx = c.getContext("2d")!;
+        ctx.scale(size.k * dpr, size.k * dpr);
+        return { c, ctx };
+      };
+      const wood = layer(), needles = layer();
+      const perches = paintTree(wood.ctx, needles.ctx, height / size.k).map((p) => ({ x: p.x * size.k, y: p.y * size.k }));
+      const art = [...strips(wood.c, width, height, dpr, false), ...strips(needles.c, width, height, dpr, true)];
+      setTree({ top, height, size, strips: art, perches });
     };
     build();
     const ro = new ResizeObserver(build);
@@ -307,16 +298,22 @@ export default function OwlTree() {
       show(pose);
       idle = window.setTimeout(() => (steps.length > 1 ? play(steps.slice(1), then) : then()), ms);
     };
+    // The owl twists its head right round to look behind it, holds, and turns back.
+    const twist = (): [OwlPose, number][] => {
+      const [look, sideways]: [OwlPose, OwlPose] = Math.random() < 0.5 ? ["lookL", "sideL"] : ["lookR", "sideR"];
+      return [[look, 140], [sideways, 140], ["back", 1300], [sideways, 140], [look, 140], ["perch", 200], ["blink", 140]];
+    };
     const nextIdle = () => {
       idle = window.setTimeout(() => {
         const v = Math.random(), side: OwlPose = Math.random() < 0.5 ? "lookL" : "lookR", other: OwlPose = side === "lookL" ? "lookR" : "lookL";
         const nibble: [OwlPose, number][] = [];
         for (let k = 0; k < 8; k++) nibble.push([k % 2 ? "preen2" : "preen1", 140 + Math.random() * 120]);
         const routine: [OwlPose, number][] =
-          v < 0.3 ? [["blink", 150]] :
-          v < 0.55 ? [[side, 900 + Math.random() * 700], ["perch", 250]] :
-          v < 0.7 ? [[side, 800], ["perch", 200], [other, 900], ["perch", 200]] :
-          v < 0.82 ? [["tilt", 1100], ["perch", 200]] :
+          v < 0.26 ? [["blink", 150]] :
+          v < 0.48 ? [[side, 900 + Math.random() * 700], ["perch", 250]] :
+          v < 0.62 ? [[side, 800], ["perch", 200], [other, 900], ["perch", 200]] :
+          v < 0.74 ? [["tilt", 1100], ["perch", 200]] :
+          v < 0.86 ? twist() :
           [...nibble, ["perch", 300], ["blink", 150]];
         play(routine, () => { show("perch"); nextIdle(); });
       }, 2200 + Math.random() * 2600);
@@ -379,8 +376,8 @@ export default function OwlTree() {
     addEventListener("scroll", onScroll, { passive: true });
     addEventListener("resize", onScroll);
 
-    // Clicking the owl: it gives a startled squash and hoots, swivels its head with a great horned
-    // owl's call, puffs up and clacks its bill, or calls "ke-wick!" and flies to another branch.
+    // Clicking the owl: it gives a startled squash and hoots, twists its head right round with a
+    // great horned owl's call, puffs up and clacks its bill, or calls "ke-wick!" and flies to another branch.
     // Each click picks a different reaction from the last one.
     const settle = () => { show("perch"); if (!reduced) nextIdle(); };
     let last = -1;
@@ -397,7 +394,7 @@ export default function OwlTree() {
         img.animate([{ transform: "scale(1)" }, { transform: "scale(1.06, .95)" }, { transform: "scale(.97, 1.04)" }, { transform: "scale(1)" }], { duration: 420, easing: "ease-out" });
         play([["blink", 120], ["perch", 200], ["tilt", 600]], settle);
       } else if (pick === 1) {
-        play([["lookL", 320], ["perch", 110], ["lookR", 320], ["perch", 110], ["lookL", 260], ["tilt", 500]], settle);
+        play(twist(), settle);
       } else if (pick === 2) {
         img.animate([{ transform: "scale(1)" }, { transform: "scale(1.1, 1.06)", offset: 0.3 }, { transform: "scale(1.1, 1.06)", offset: 0.7 }, { transform: "scale(1)" }], { duration: 1500, easing: "ease-in-out" });
         const nibble: [OwlPose, number][] = [];
@@ -417,22 +414,7 @@ export default function OwlTree() {
   if (!tree) return null;
   return (
     <div className="owl-tree" ref={treeRef} style={{ top: tree.top, height: tree.height, width: Math.round(W * tree.size.k) }} aria-hidden="true">
-      {tree.layers.flatMap((parts, i) =>
-        parts.map((text, b) => {
-          const { font, line } = tree.size, y = b * BAND * line, band = parts.length > 1;
-          return (
-            <pre
-              key={`${TINTS[i]}-${b}`}
-              className={band ? "ascii band" : "ascii"}
-              data-y={y}
-              data-i={b}
-              style={{ color: TINTS[i], font: `${font}px/${line}px ${MONO}`, ...(band ? { top: y, bottom: "auto", height: BAND * line } : null) }}
-            >
-              {text}
-            </pre>
-          );
-        }),
-      )}
+      <div className="tree-art" ref={artRef} />
       {frames && (
         <div className="owl" ref={owlRef} style={{ width: OWL_BOX.w * tree.size.owl, height: OWL_BOX.h * tree.size.owl }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
