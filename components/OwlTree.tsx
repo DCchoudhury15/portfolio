@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { drawOwl, OWL_BOX, OWL_POSES, type OwlPose } from "@/lib/owlArt";
+import { playOwl, type OwlCall } from "@/lib/hoot";
 
 /**
  * A tall pine down the right side of the page, drawn in fine ASCII characters like an engraving,
@@ -26,16 +27,19 @@ const PERCH_T = 0.5; // how far out along a branch the owl sits
 // Sizes for wide screens, and a smaller tree and owl for phones and tablets (under 1100px), where
 // they sit in a narrow strip at the right edge: k scales the whole tree, font and line are the
 // character size and row height, and owl is the owl's CSS pixels per unit of its drawing box.
-type Size = { k: number; font: number; line: number; owl: number };
-const WIDE: Size = { k: 1, font: FONT, line: LINE, owl: 0.75 };
-const SMALL: Size = { k: 0.38, font: 4, line: 5, owl: 0.3 };
+// owlFont and owlLine are the (finer) character size and row height the owl is drawn in.
+type Size = { k: number; font: number; line: number; owl: number; owlFont: number; owlLine: number };
+const WIDE: Size = { k: 1, font: FONT, line: LINE, owl: 0.56, owlFont: 4, owlLine: 4 };
+const SMALL: Size = { k: 0.32, font: 4, line: 5, owl: 0.23, owlFont: 3, owlLine: 3 };
 const BAND = 36; // rows of needles that sway together in the wind
 const GREENS = 3; // the last three tints are the needles
 
 // The tints, darkest first: blackish browns for the wood, near-black greens for the needles.
-const TINTS = ["#3a2a1e", "#56402e", "#765a40", "#1f3a26", "#2e5236", "#44704a"];
+const TINTS = ["#4c3727", "#70523a", "#987454", "#2a4d33", "#3e6c47", "#5b9465"];
 
-type Perch = { x: number; y: number }; // in pixels, relative to the top of the tree
+type Perch = { x: number; y: number };
+// The owl's body inside its drawing box, the part that answers clicks.
+const OWL_HIT = { x: 200, y: 90, w: 120, h: 220 }; // in pixels, relative to the top of the tree
 
 // A small seeded random generator, so the tree is the same on every visit.
 function rng(seed: number) {
@@ -158,26 +162,73 @@ function toAscii(ctx: CanvasRenderingContext2D, width: number, height: number, c
   });
 }
 
+/**
+ * Paints one pose of the owl, then redraws it in characters like the tree: dense characters in
+ * white where the feathers are bright, sparse grey ones for the dark spots, and gold for the eyes.
+ * Returns it as an image, drawn at twice the size for sharp text on high-density screens.
+ */
+function asciiOwl(pose: OwlPose, size: Size) {
+  const S = 2, scale = size.owl * S;
+  const w = Math.round(OWL_BOX.w * scale), h = Math.round(OWL_BOX.h * scale);
+  const paint = document.createElement("canvas");
+  paint.width = w; paint.height = h;
+  const pc = paint.getContext("2d", { willReadFrequently: true })!;
+  pc.scale(scale, scale);
+  drawOwl(pc, pose);
+  const px = pc.getImageData(0, 0, w, h).data;
+
+  const out = document.createElement("canvas");
+  out.width = w; out.height = h;
+  const oc = out.getContext("2d")!;
+  oc.scale(S, S);
+  oc.font = `${size.owlFont}px ${MONO}`;
+  oc.textBaseline = "top";
+  const cw = oc.measureText("M").width || size.owlFont * 0.6, line = size.owlLine;
+  const cols = Math.floor(w / S / cw), rows = Math.floor(h / S / line);
+  for (let row = 0; row < rows; row++) {
+    const y0 = Math.floor(row * line * S), y1 = Math.floor((row + 1) * line * S);
+    for (let col = 0; col < cols; col++) {
+      const x0 = Math.floor(col * cw * S), x1 = Math.floor((col + 1) * cw * S);
+      let R = 0, G = 0, B = 0, A = 0, n = 0, yellow = 0;
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+        const o = (y * w + x) * 4, a = px[o + 3] / 255;
+        R += px[o] * a; G += px[o + 1] * a; B += px[o + 2] * a; A += a; n++;
+        if (px[o] > 150 && px[o] - px[o + 2] > 90) yellow++;
+      }
+      const cover = A / n;
+      if (cover < 0.15) continue;
+      R /= A; G /= A; B /= A;
+      const lum = (0.3 * R + 0.59 * G + 0.11 * B) / 255;
+      const gold = yellow / n > 0.18; // the irises
+      const v = gold ? 1 : Math.min(1, cover * (0.1 + 1.05 * lum * lum));
+      const ch = RAMP[Math.max(1, Math.round(v * (RAMP.length - 1)))];
+      // Brighten the paint a little so the characters glow against the night.
+      const lift = (c: number) => Math.round(Math.min(255, 185 + c * 0.75));
+      oc.fillStyle = gold ? "#ffc53a" : `rgb(${lift(R)},${lift(G)},${lift(B)})`;
+      // Drawn twice: the thin glyphs stay thin but their soft edges come out solid white, not grey.
+      oc.fillText(ch, col * cw, row * line);
+      if (!gold) oc.fillText(ch, col * cw, row * line);
+    }
+  }
+  return out.toDataURL("image/png");
+}
+
 export default function OwlTree() {
   const [tree, setTree] = useState<{ top: number; height: number; size: Size; layers: string[][]; perches: Perch[] } | null>(null);
   const [frames, setFrames] = useState<Record<OwlPose, string> | null>(null);
-  const owlRef = useRef<HTMLImageElement>(null);
+  const owlRef = useRef<HTMLDivElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
+  const hitRef = useRef<HTMLButtonElement>(null);
   const treeRef = useRef<HTMLDivElement>(null);
 
-  // Paint the owl's poses once, sharp enough for high-density screens.
+  // Draw the owl's poses in characters once for each tree size.
+  const owlSize = tree?.size;
   useEffect(() => {
-    const k = 2;
+    if (!owlSize) return;
     const out = {} as Record<OwlPose, string>;
-    for (const pose of OWL_POSES) {
-      const c = document.createElement("canvas");
-      c.width = OWL_BOX.w * k; c.height = OWL_BOX.h * k;
-      const ctx = c.getContext("2d")!;
-      ctx.scale(k, k);
-      drawOwl(ctx, pose);
-      out[pose] = c.toDataURL("image/png");
-    }
+    for (const pose of OWL_POSES) out[pose] = asciiOwl(pose, owlSize);
     setFrames(out);
-  }, []);
+  }, [owlSize]);
 
   // The needles blow in the wind while you scroll: each band sways a little behind the one above,
   // harder the faster you scroll, then settles. The trunk and branches stay still.
@@ -239,8 +290,8 @@ export default function OwlTree() {
   }, []);
 
   useEffect(() => {
-    const owl = owlRef.current;
-    if (!tree || !owl || !tree.perches.length) return;
+    const owl = owlRef.current, img = imgRef.current, hit = hitRef.current;
+    if (!tree || !owl || !img || !hit || !tree.perches.length) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const { perches } = tree;
 
@@ -250,7 +301,7 @@ export default function OwlTree() {
     // Wingbeats while flying. While perched, the owl does what owls do every few seconds: blinks,
     // glances left or right, cocks its head, or preens its shoulder feathers.
     let flap = 0, idle = 0;
-    const show = (pose: OwlPose) => { if (frames) owl.src = frames[pose]; };
+    const show = (pose: OwlPose) => { if (frames) img.src = frames[pose]; };
     const play = (steps: [OwlPose, number][], then: () => void) => {
       const [pose, ms] = steps[0];
       show(pose);
@@ -327,7 +378,40 @@ export default function OwlTree() {
     const onScroll = () => { const next = choose(); if (next !== current) flyTo(next); };
     addEventListener("scroll", onScroll, { passive: true });
     addEventListener("resize", onScroll);
-    return () => { cancelAnimationFrame(raf); clearInterval(flap); clearTimeout(idle); removeEventListener("scroll", onScroll); removeEventListener("resize", onScroll); };
+
+    // Clicking the owl: it gives a startled squash and hoots, swivels its head with a great horned
+    // owl's call, puffs up and clacks its bill, or calls "ke-wick!" and flies to another branch.
+    // Each click picks a different reaction from the last one.
+    const settle = () => { show("perch"); if (!reduced) nextIdle(); };
+    let last = -1;
+    const onClick = () => {
+      if (raf) return; // already flying
+      let pick = Math.floor(Math.random() * 4);
+      if (pick === last) pick = (pick + 1) % 4;
+      last = pick;
+      clearTimeout(idle);
+      const calls: OwlCall[] = ["hoot", "horned", "clack", "kewick"];
+      playOwl(calls[pick]);
+      if (reduced) return;
+      if (pick === 0) {
+        img.animate([{ transform: "scale(1)" }, { transform: "scale(1.06, .95)" }, { transform: "scale(.97, 1.04)" }, { transform: "scale(1)" }], { duration: 420, easing: "ease-out" });
+        play([["blink", 120], ["perch", 200], ["tilt", 600]], settle);
+      } else if (pick === 1) {
+        play([["lookL", 320], ["perch", 110], ["lookR", 320], ["perch", 110], ["lookL", 260], ["tilt", 500]], settle);
+      } else if (pick === 2) {
+        img.animate([{ transform: "scale(1)" }, { transform: "scale(1.1, 1.06)", offset: 0.3 }, { transform: "scale(1.1, 1.06)", offset: 0.7 }, { transform: "scale(1)" }], { duration: 1500, easing: "ease-in-out" });
+        const nibble: [OwlPose, number][] = [];
+        for (let n = 0; n < 6; n++) nibble.push([n % 2 ? "preen2" : "preen1", 170]);
+        play([...nibble, ["perch", 200], ["blink", 140]], settle);
+      } else {
+        // Off to another branch on screen if there is one, or a loop out and back to this one.
+        const top = scrollY - tree.top, h = innerHeight;
+        const near = perches.map((p, i) => ({ p, i })).filter(({ p, i }) => i !== current && p.y > top + h * 0.15 && p.y < top + h * 0.85);
+        flyTo(near.length ? near[Math.floor(Math.random() * near.length)].i : current);
+      }
+    };
+    hit.addEventListener("click", onClick);
+    return () => { cancelAnimationFrame(raf); clearInterval(flap); clearTimeout(idle); removeEventListener("scroll", onScroll); removeEventListener("resize", onScroll); hit.removeEventListener("click", onClick); };
   }, [tree, frames]);
 
   if (!tree) return null;
@@ -350,8 +434,18 @@ export default function OwlTree() {
         }),
       )}
       {frames && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img className="owl" ref={owlRef} src={frames.perch} width={OWL_BOX.w * tree.size.owl} height={OWL_BOX.h * tree.size.owl} alt="" />
+        <div className="owl" ref={owlRef} style={{ width: OWL_BOX.w * tree.size.owl, height: OWL_BOX.h * tree.size.owl }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img ref={imgRef} src={frames.perch} width={OWL_BOX.w * tree.size.owl} height={OWL_BOX.h * tree.size.owl} alt="" />
+          {/* Only the owl's body takes clicks, not the empty space round it. */}
+          <button
+            ref={hitRef}
+            className="owl-hit"
+            tabIndex={-1}
+            aria-label="Owl"
+            style={{ left: OWL_HIT.x * tree.size.owl, top: OWL_HIT.y * tree.size.owl, width: OWL_HIT.w * tree.size.owl, height: OWL_HIT.h * tree.size.owl }}
+          />
+        </div>
       )}
     </div>
   );

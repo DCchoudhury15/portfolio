@@ -8,7 +8,7 @@
 
 export type OwlPose = "perch" | "blink" | "lookL" | "lookR" | "tilt" | "preen1" | "preen2" | "up" | "mid" | "down";
 export const OWL_POSES: OwlPose[] = ["perch", "blink", "lookL", "lookR", "tilt", "preen1", "preen2", "up", "mid", "down"];
-export const OWL_BOX = { w: 520, h: 310, feetY: 306 };
+export const OWL_BOX = { w: 520, h: 330, feetY: 306 };
 // The owl is drawn around x = 150, y up to 240; this moves it to the middle of the larger box.
 const SHIFT_X = 110, SHIFT_Y = 70;
 
@@ -29,12 +29,12 @@ function bodyPath(ctx: CanvasRenderingContext2D, flying: boolean) {
   const bottom = flying ? 222 : 234;
   ctx.beginPath();
   ctx.moveTo(150, 90);
-  ctx.bezierCurveTo(178, 90, 200, 104, 206, 126);
-  ctx.bezierCurveTo(214, 160, 210, 196, 190, bottom - 16);
-  ctx.bezierCurveTo(178, bottom - 4, 164, bottom, 150, bottom);
-  ctx.bezierCurveTo(136, bottom, 122, bottom - 4, 110, bottom - 16);
-  ctx.bezierCurveTo(90, 196, 86, 160, 94, 126);
-  ctx.bezierCurveTo(100, 104, 122, 90, 150, 90);
+  ctx.bezierCurveTo(182, 90, 204, 98, 210, 116);
+  ctx.bezierCurveTo(214, 154, 206, 194, 184, bottom - 12);
+  ctx.bezierCurveTo(174, bottom - 3, 162, bottom, 150, bottom);
+  ctx.bezierCurveTo(138, bottom, 126, bottom - 3, 116, bottom - 12);
+  ctx.bezierCurveTo(94, 194, 86, 154, 90, 116);
+  ctx.bezierCurveTo(96, 98, 118, 90, 150, 90);
   ctx.closePath();
 }
 
@@ -134,22 +134,44 @@ const HEAD: Record<OwlPose, { turn: number; dx: number; dy: number; rot: number;
 // The head: round and white, with dark specks on the crown and the face turned by `turn`.
 function drawHead(ctx: CanvasRenderingContext2D, r: () => number, turn: number, shut: boolean) {
   const face = (x: number) => 150 + (x - 150) * (1 - 0.22 * Math.abs(turn)) + turn * 16;
+  // Ear tufts: a few stiff, pointed feathers at each top corner of the head, streaked dark
+  // down the middle. Drawn first so the head covers their roots.
+  for (const s of [-1, 1]) {
+    const cx = 150 + s * 42 + turn * 5;
+    for (let k = 0; k < 3; k++) {
+      const bx = cx - s * (10 - k * 5), tx = cx + s * (2 + k * 5), ty = 22 + k * 7;
+      ctx.save();
+      const g = ctx.createLinearGradient(0, ty, 0, 58);
+      g.addColorStop(0, "#9b958b"); g.addColorStop(0.35, "#e4e1da"); g.addColorStop(1, "#f6f5f1");
+      ctx.fillStyle = g; ctx.strokeStyle = "rgba(90,84,76,.55)"; ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.moveTo(bx - 6, 58);
+      ctx.quadraticCurveTo(bx - 4 + (tx - bx) * 0.4, 40, tx, ty);
+      ctx.quadraticCurveTo(bx + 5 + (tx - bx) * 0.5, 42, bx + 6, 58);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = "rgba(42,35,28,.6)"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(bx, 54); ctx.quadraticCurveTo(bx + (tx - bx) * 0.45, 40, tx, ty + 2); ctx.stroke();
+      ctx.restore();
+    }
+  }
   ctx.save();
-  // A round head with a full lower lobe that lies over the shoulders, so head and body blend
-  // into one shape with no neck, as on a real owl.
+  // A broad, flat-topped head with squared corners under the tufts, and a full lower lobe that
+  // lies over the shoulders, so head and body blend into one shape with no neck.
   ctx.beginPath();
-  ctx.moveTo(150, 44);
-  ctx.bezierCurveTo(176, 44, 196, 60, 196, 84);
-  ctx.bezierCurveTo(197, 104, 194, 122, 180, 134);
-  ctx.bezierCurveTo(162, 142, 138, 142, 120, 134);
-  ctx.bezierCurveTo(106, 122, 103, 104, 104, 84);
-  ctx.bezierCurveTo(104, 60, 124, 44, 150, 44);
+  ctx.moveTo(150, 52);
+  ctx.bezierCurveTo(134, 51, 118, 48, 104, 42);
+  ctx.bezierCurveTo(101, 58, 100, 82, 101, 100);
+  ctx.bezierCurveTo(102, 116, 108, 128, 120, 135);
+  ctx.bezierCurveTo(138, 142, 162, 142, 180, 135);
+  ctx.bezierCurveTo(192, 128, 198, 116, 199, 100);
+  ctx.bezierCurveTo(200, 82, 199, 58, 196, 42);
+  ctx.bezierCurveTo(182, 48, 166, 51, 150, 52);
   ctx.closePath();
   const base = ctx.createRadialGradient(134, 66, 6, 150, 96, 70);
   base.addColorStop(0, "#ffffff"); base.addColorStop(0.65, "#f4f3ef"); base.addColorStop(1, "#e2dfd8");
   ctx.fillStyle = base; ctx.fill();
   ctx.clip();
-  feathers(ctx, r, 102, 42, 198, 142, 1100, 150);
+  feathers(ctx, r, 100, 38, 200, 142, 1100, 150);
   // Soft feather tips along the lower edge, so it melts into the chest.
   ctx.restore();
   ctx.save();
@@ -227,6 +249,24 @@ function drawHead(ctx: CanvasRenderingContext2D, r: () => number, turn: number, 
     ctx.restore();
   }
 
+  // The brows meet in a sharp V above the beak, which gives the face its stern look.
+  ctx.save();
+  ctx.lineCap = "round";
+  for (const s of [-1, 1]) {
+    for (let k = 0; k < 4; k++) {
+      ctx.strokeStyle = `rgba(120,112,100,${0.55 - k * 0.1})`; ctx.lineWidth = 1.3 - k * 0.2;
+      ctx.beginPath(); ctx.moveTo(face(150) + s * 1.5, 99 - k * 1.5); ctx.lineTo(face(150 + s * 30), 77 + k * 1.2); ctx.stroke();
+    }
+  }
+  // The ruff: a thin darker rim round the face, sharp at the chin.
+  ctx.strokeStyle = "rgba(130,122,110,.45)"; ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(face(112), 74);
+  ctx.quadraticCurveTo(face(106), 106, face(150), 124);
+  ctx.quadraticCurveTo(face(194), 106, face(188), 74);
+  ctx.stroke();
+  ctx.restore();
+
   // A small, sharply hooked black beak, half buried in white bristles.
   const bx = face(150);
   ctx.fillStyle = "#1e1e21";
@@ -263,6 +303,19 @@ export function drawOwl(ctx: CanvasRenderingContext2D, pose: OwlPose) {
       ctx.scale(-side, 1);
       ctx.rotate(lift);
       wing(ctx, rng(11));
+      ctx.restore();
+    }
+  }
+
+  if (!flying) {
+    // The tips of the folded wings, crossing to sharp points behind the tail.
+    for (const s of [-1, 1]) {
+      ctx.save();
+      ctx.translate(150, 0); ctx.scale(s, 1);
+      ctx.fillStyle = "#d9d5cd"; ctx.strokeStyle = "rgba(90,84,76,.5)"; ctx.lineWidth = 0.8;
+      ctx.beginPath(); ctx.moveTo(-30, 196); ctx.lineTo(16, 252); ctx.lineTo(4, 214); ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      for (const t of [0.35, 0.6, 0.82]) spot(ctx, -30 + 40 * t, 200 + 42 * t, 2.2, 0.85, 0.7);
       ctx.restore();
     }
   }

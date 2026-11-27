@@ -31,12 +31,19 @@ a { color: inherit; }
 .night-sky { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
 /* The pine down the right side of the page and the owl that lives in it. */
 .owl-tree { position: absolute; top: 0; right: 0; width: 220px; z-index: 1; pointer-events: none; overflow: visible; }
-.owl-tree .ascii { position: absolute; inset: 0; margin: 0; white-space: pre; letter-spacing: 0; overflow: hidden; user-select: none; }
+.owl-tree .ascii { position: absolute; inset: 0; margin: 0; white-space: pre; text-shadow: 0 0 6px currentColor; letter-spacing: 0; overflow: hidden; user-select: none; }
 .owl-tree .band { overflow: visible; transform-origin: 100% 0; will-change: transform; }
-.owl { position: absolute; left: 0; top: 0; z-index: 3; display: block; max-width: none; opacity: 0; transition: opacity .6s; will-change: transform; filter: drop-shadow(0 0 14px rgba(220,232,255,.35)) drop-shadow(0 5px 10px rgba(0,0,0,.55)); }
+.owl { position: absolute; left: 0; top: 0; z-index: 3; opacity: 0; transition: opacity .6s; will-change: transform; }
+.owl img { display: block; max-width: none; transform-origin: 50% 98%; filter: drop-shadow(0 0 14px rgba(220,232,255,.35)) drop-shadow(0 5px 10px rgba(0,0,0,.55)); }
+.owl-hit { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
+.owl.flying .owl-hit { pointer-events: none; }
 .owl.on { opacity: 1; }
-/* On phones and tablets the tree is a narrow strip at the right edge; keep the text clear of it. */
-@media (max-width: 1099px) { main .wrap { padding-right: 66px; } }
+/* Keep the text clear of the tree and the owl. The tree's branches reach about 216px in from the
+   right edge on wide screens, so the content stops at least 34px short of them; on very wide
+   screens the normal margin is already enough. On phones and tablets the tree is a narrow strip
+   reaching about 70px in. */
+main .wrap { padding-right: max(24px, calc(250px - (100vw - 1180px) / 2)); }
+@media (max-width: 1099px) { main .wrap { padding-right: 92px; } main .sessions, main .repeat { margin-right: 0; } }
 .sky-note { margin: 0 auto; padding-block: 8px 0; text-align: center; font: italic 400 15px/1.5 var(--body); color: var(--muted); opacity: .8; }
 
 /* ---------- Nav ---------- */
@@ -286,7 +293,7 @@ main { overflow-x: clip; }
 @media (max-width: 600px) {
   .hero h1 { font-size: min(58px, calc((100vw - 40px) / 5.4)); }
   .socials { gap: 6px; flex-wrap: nowrap; }
-  .socials a, .socials button { width: clamp(32px, calc((100vw - 76px) / 7), 48px); height: auto; aspect-ratio: 1; }
+  .socials a, .socials button { width: clamp(30px, calc((100vw - 152px) / 7), 48px); height: auto; aspect-ratio: 1; }
 }
 /* Large screens: let the page use more of the width. */
 @media (min-width: 1800px) { .wrap { max-width: 1400px; } }
