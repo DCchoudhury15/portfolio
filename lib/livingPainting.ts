@@ -51,12 +51,10 @@ function strokeField(px: Uint8ClampedArray, w: number, h: number, cell: number):
 // How much of the painting the moving strokes cover: how quickly trails melt back into the
 // painting each step, how wide the strokes are, and how many there are (one per this many pixels).
 const FADE = 0.038, WIDTH = 2.5, AREA_PER_STROKE = 34, MAX_STROKES = 10000;
-// The swirl around the pointer: its radius in CSS pixels (never more than this share of the
-// painting's width), how much the paint is pulled towards the middle as it circles, how much
-// faster it moves there, the share of new strokes that start inside it, how quickly the paint
-// turns to follow it, and how much wider and brighter the strokes are in the middle.
-const SWIRL_RADIUS = 95, SWIRL_WIDTH_SHARE = 0.2, SWIRL_PULL = 0.15, SWIRL_SPEED = 1.5, SWIRL_SHARE = 0.14;
-const SWIRL_TURN = 0.4, SWIRL_WIDEN = 0.6, SWIRL_BRIGHTEN = 0.22;
+// Around the pointer the strokes keep following the painting but move faster: the reach in CSS
+// pixels (never more than this share of the painting's width), how much faster they move right
+// under the pointer, and the share of new strokes that start inside the reach.
+const SWIRL_RADIUS = 130, SWIRL_WIDTH_SHARE = 0.25, SWIRL_SPEED = 2.6, SWIRL_SHARE = 0.08;
 
 const FADE_VERT = `attribute vec2 aPos; varying vec2 vUv; void main(){ vUv = vec2(aPos.x*0.5 + 0.5, 0.5 - aPos.y*0.5); gl_Position = vec4(aPos, 0.0, 1.0); }`;
 const FADE_FRAG = `precision mediump float; varying vec2 vUv; uniform sampler2D uTex; uniform float uAlpha;
@@ -110,13 +108,13 @@ export function flowPainting(canvas: HTMLCanvasElement, img: HTMLImageElement, f
   let col = new Float32Array(0), verts = new Float32Array(0);
 
   // The pointer, in window coordinates, and where it sits on this canvas (in canvas pixels).
-  // Paint within `reach` of it swirls around it.
+  // Paint within `reach` of it speeds up.
   let pointerX = 0, pointerY = 0, pointerOn = false;
   let swirlX = 0, swirlY = 0, reach = 0;
 
   const spawn = (i: number) => {
     if (reach && Math.random() < SWIRL_SHARE) {
-      // Some new strokes start near the pointer, so there is always paint there to swirl.
+      // Some new strokes start near the pointer, so there is always paint there to speed up.
       const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * reach;
       x[i] = Math.min(w - 1, Math.max(0, swirlX + Math.cos(a) * d));
       y[i] = Math.min(h - 1, Math.max(0, swirlY + Math.sin(a) * d));
@@ -131,9 +129,8 @@ export function flowPainting(canvas: HTMLCanvasElement, img: HTMLImageElement, f
   };
 
   // Writes one corner of a stroke's quad: position, then the particle's colour.
-  let bright = 1;
   const corner = (m: number, px: number, py: number, i: number) => {
-    verts[m] = px; verts[m + 1] = py; verts[m + 2] = col[i * 3] * bright; verts[m + 3] = col[i * 3 + 1] * bright; verts[m + 4] = col[i * 3 + 2] * bright;
+    verts[m] = px; verts[m + 1] = py; verts[m + 2] = col[i * 3]; verts[m + 3] = col[i * 3 + 1]; verts[m + 4] = col[i * 3 + 2];
     return m + 5;
   };
 
@@ -192,20 +189,17 @@ export function flowPainting(canvas: HTMLCanvasElement, img: HTMLImageElement, f
     for (let i = 0; i < n; i++) {
       if (--life[i] <= 0) { spawn(i); continue; }
       const c = Math.min(field.rows - 1, Math.floor(y[i] / field.cell)) * field.cols + Math.min(field.cols - 1, Math.floor(x[i] / field.cell));
-      let fx = field.dx[c], fy = field.dy[c], v = v0, turn = 0.3, wide = half;
-      bright = 1;
+      let fx = field.dx[c], fy = field.dy[c], v = v0;
+      const turn = 0.3, wide = half;
       // Strokes have no arrow on them; keep going the way this particle was already going.
       if (fx * vx[i] + fy * vy[i] < 0) { fx = -fx; fy = -fy; }
       if (reach) {
         const ox = x[i] - swirlX, oy = y[i] - swirlY, d = Math.hypot(ox, oy);
-        if (d < reach && d > 1) {
-          // Near the pointer the paint circles it instead, all one way round, drifting slowly
-          // inwards. The swirl is strongest in the middle and gone at its edge.
-          const k = 1 - d / reach, s = k * (2 - k);
-          fx = fx * (1 - s) + (-oy / d - (ox / d) * SWIRL_PULL) * s;
-          fy = fy * (1 - s) + (ox / d - (oy / d) * SWIRL_PULL) * s;
-          v = v0 * (1 + SWIRL_SPEED * s); turn = 0.3 + SWIRL_TURN * s;
-          wide = half * (1 + SWIRL_WIDEN * s); bright = 1 + SWIRL_BRIGHTEN * s;
+        if (d < reach) {
+          // Near the pointer the strokes keep their direction and just move faster. The boost
+          // eases out smoothly towards the edge, so there is no visible ring.
+          const k = 1 - d / reach, s = k * k * (3 - 2 * k);
+          v = v0 * (1 + SWIRL_SPEED * s);
         }
       }
       vx[i] = vx[i] * (1 - turn) + fx * turn; vy[i] = vy[i] * (1 - turn) + fy * turn;
