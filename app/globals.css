@@ -17,7 +17,7 @@
   --ui: var(--font-ui), "Helvetica Neue", Arial, sans-serif;
 }
 * { box-sizing: border-box; }
-html { background: var(--bg); scroll-behavior: smooth; }
+html { background: var(--bg); scroll-behavior: smooth; overflow-x: clip; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .hero-painting, .sleeve img, .sleeve canvas { animation: none !important; } }
 body { margin: 0; background: transparent; color: var(--text); font: 400 19px/1.62 var(--body); padding-block: 0 48px; }
 body::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 60; opacity: .07; mix-blend-mode: overlay;
@@ -29,6 +29,14 @@ a { color: inherit; }
 
 /* ---------- Night sky ---------- */
 .night-sky { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+/* The pine down the right side of the page and the owl that lives in it. */
+.owl-tree { position: absolute; top: 0; right: 0; width: 220px; z-index: 1; pointer-events: none; overflow: visible; }
+.owl-tree .ascii { position: absolute; inset: 0; margin: 0; white-space: pre; letter-spacing: 0; overflow: hidden; user-select: none; }
+.owl-tree .band { overflow: visible; transform-origin: 100% 0; will-change: transform; }
+.owl { position: absolute; left: 0; top: 0; z-index: 3; display: block; max-width: none; opacity: 0; transition: opacity .6s; will-change: transform; filter: drop-shadow(0 0 14px rgba(220,232,255,.35)) drop-shadow(0 5px 10px rgba(0,0,0,.55)); }
+.owl.on { opacity: 1; }
+/* On phones and tablets the tree is a narrow strip at the right edge; keep the text clear of it. */
+@media (max-width: 1099px) { main .wrap { padding-right: 66px; } }
 .sky-note { margin: 0 auto; padding-block: 8px 0; text-align: center; font: italic 400 15px/1.5 var(--body); color: var(--muted); opacity: .8; }
 
 /* ---------- Nav ---------- */
@@ -121,6 +129,8 @@ main { overflow-x: clip; }
 .sessions-title h3 { margin: 0; font: 400 clamp(30px, 3.6vw, 44px)/1 var(--display); }
 .sessions-title a { font: 600 14px/1 var(--ui); text-decoration: none; border-bottom: 1px solid var(--gold); padding-bottom: 4px; }
 .sessions-title .all-prs { font: 600 14px/1 var(--ui); color: var(--muted); }
+.sessions-title a.all-prs { text-decoration: none; transition: color .2s; }
+.sessions-title a.all-prs:hover { color: var(--gold); }
 .sessions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
 .session { padding: 24px 0; display: grid; gap: 12px; align-content: start; }
 .session header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
@@ -170,7 +180,7 @@ main { overflow-x: clip; }
 .artists .n { font: 400 15px/1 var(--display); color: var(--gold); }
 
 /* ---------- Contact ---------- */
-.contact { text-align: center; display: grid; justify-items: center; gap: 26px; padding-block: 140px 40px; }
+.contact { text-align: center; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 26px; padding-block: 140px 40px; }
 .contact h2 { margin: 0; font: 400 clamp(52px, 9vw, 128px)/.92 var(--display); letter-spacing: -.02em; text-wrap: balance; }
 .contact h2 em { font-style: italic; font-family: var(--body); font-weight: 400; color: var(--gold); }
 .contact p { margin: 0; color: var(--muted); max-width: 32em; }

@@ -1,11 +1,12 @@
 import Nav from "@/components/Nav";
 import NightSky from "@/components/NightSky";
+import OwlTree from "@/components/OwlTree";
 import HeroPainting from "@/components/Hero";
 import Sleeve from "@/components/Sleeve";
 import TopArtists from "@/components/TopArtists";
 import CopyEmail from "@/components/CopyEmail";
 import Socials, { Icon } from "@/components/Socials";
-import { about, gsoc, profile, projects, rig } from "@/lib/content";
+import { about, gsoc, mergedPrsUrl, profile, projects, rig } from "@/lib/content";
 import { contributions } from "@/lib/contributions";
 
 const ext = { target: "_blank", rel: "noopener" } as const;
@@ -18,6 +19,7 @@ export default async function Home() {
   return (
     <>
       <NightSky />
+      <OwlTree />
       <Nav />
 
       <header className="hero" id="top">
@@ -53,11 +55,9 @@ export default async function Home() {
           <div className="notes">
             <div className="prose">{about.map((p) => <p key={p.slice(0, 24)}>{p}</p>)}</div>
             <dl className="ledger">
-              <div><dt>Studying</dt><dd>B.Tech, Computer Science · Gyan Ganga Institute of Technology and Sciences · 2023 to 2027</dd></div>
-              <div><dt>CGPA</dt><dd><b>8.0</b></dd></div>
-              <div><dt>DSA</dt><dd><b>1736</b> LeetCode contest rating · 555+ problems · 35 rated contests · <a className="soft" href={profile.codolio} {...ext}>all stats on Codolio ↗</a></dd></div>
-              <div><dt>Longest streak</dt><dd><b>213</b> days</dd></div>
-              <div><dt>Based in</dt><dd>{profile.location}</dd></div>
+              <div><dt>Live projects</dt><dd><b>{projects.length}</b> · <a className="soft" href="#work">take a look</a></dd></div>
+              <div><dt>GSoC 2026</dt><dd>INCF / EBRAINS · <a className="soft" href="#experience">what I did</a></dd></div>
+              <div><dt>LeetCode</dt><dd><b>1736</b> rating · <a className="soft" href={profile.codolio} {...ext}>stats ↗</a></dd></div>
             </dl>
           </div>
         </section>
@@ -65,10 +65,6 @@ export default async function Home() {
         <section className="block wrap" id="work" aria-labelledby="work-h">
           <div className="head">
             <div><span className="side">Projects</span><h2 id="work-h">Things I built</h2></div>
-            <p>
-              Each one started as a problem I wanted solved properly: data leaking out of AI agents, a neural network
-              nobody could see inside, a meeting an AI could actually sit in on.
-            </p>
           </div>
           <div className="records">
             {projects.map((p) => (
@@ -115,7 +111,7 @@ export default async function Home() {
 
           <div className="sessions-title">
             <h3>Open-source contributions · merged upstream</h3>
-            <span className="all-prs">{total} merged PRs in all</span>
+            <a className="all-prs" href={mergedPrsUrl} {...ext}>{total} merged PRs in all ↗</a>
             <span className="swipe" aria-hidden="true">Swipe →</span>
           </div>
           <div className="sessions">
@@ -153,7 +149,7 @@ export default async function Home() {
         <section className="contact wrap" id="contact" aria-labelledby="contact-h">
           <span className="side">Contact</span>
           <h2 id="contact-h">Let&apos;s work <em>together</em></h2>
-          <p>Internships, open-source collaboration, or a good systems problem. My inbox is open.</p>
+          <p>I graduate in 2027 and I&apos;m open to internships, open-source collaboration, or a good systems problem. My inbox is open.</p>
           <div className="mails">
             <CopyEmail email={profile.email} />
             <CopyEmail email={profile.email2} />
