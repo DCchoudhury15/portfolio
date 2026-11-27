@@ -6,13 +6,15 @@
 // the top of its project's card, and a project that is not on the page yet gets a card of its own.
 
 import "server-only";
-import { alsoContributed, sessions as written, type Session } from "@/lib/content";
+import { sessions as written, type Session } from "@/lib/content";
 
 const USER = "DCchoudhury15";
 // The day the hand-written cards were last checked against GitHub, and the total on that day.
 const REVIEWED = "2026-11-04T00:00:00Z";
 const REVIEWED_TOTAL = 38;
-const PER_CARD = 2;
+// How many PRs each card shows, and how many cards show; projects past that join the "Also contributed to" line.
+const PER_CARD = 1;
+const MAX_CARDS = 6;
 const HOUR = 3600;
 
 type Pull = { repo: string; n: number; title: string; merged: string };
@@ -79,7 +81,13 @@ const listOf = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).jo
 
 export type Contributions = { sessions: Session[]; total: number; also: string };
 
-const asWritten: Contributions = { sessions: written, total: REVIEWED_TOTAL, also: alsoContributed };
+// Keeps the section short: one PR per card, at most MAX_CARDS cards, the rest named in one line.
+function trim(sessions: Session[], also: string[], total: number): Contributions {
+  const cards = sessions.map((s) => ({ ...s, prs: s.prs.slice(0, PER_CARD) }));
+  return { sessions: cards.slice(0, MAX_CARDS), total, also: listOf([...cards.slice(MAX_CARDS).map((s) => s.name), ...also]) };
+}
+
+const asWritten = () => trim(written, Object.keys(ALSO_ORGS), REVIEWED_TOTAL);
 
 export async function contributions(): Promise<Contributions> {
   let live: Awaited<ReturnType<typeof mergedUpstream>>;
@@ -88,7 +96,7 @@ export async function contributions(): Promise<Contributions> {
   } catch (err) {
     // While building or in development, fall back to the hand-written cards so the site always
     // builds. On the live site, throwing keeps the last good page instead of going back to them.
-    if (process.env.NEXT_PHASE === "phase-production-build" || process.env.NODE_ENV === "development") return asWritten;
+    if (process.env.NEXT_PHASE === "phase-production-build" || process.env.NODE_ENV === "development") return asWritten();
     throw err;
   }
   const isNew = (p: Pull) => p.merged > REVIEWED;
@@ -99,7 +107,7 @@ export async function contributions(): Promise<Contributions> {
     const mine = live.pulls.filter((p) => repos.has(p.repo));
     const shown = new Set(s.prs.map((p) => `${p.repo}#${p.n}`));
     const fresh = mine.filter((p) => isNew(p) && !shown.has(`${p.repo}#${p.n}`)).map(card);
-    return { ...s, total: Math.max(s.total, mine.length), prs: [...fresh, ...s.prs].slice(0, Math.max(PER_CARD, s.prs.length)) };
+    return { ...s, total: Math.max(s.total, mine.length), prs: [...fresh, ...s.prs] };
   });
 
   // Projects with a new merged PR and no card yet: newest first, ahead of the others.
@@ -112,7 +120,7 @@ export async function contributions(): Promise<Contributions> {
   );
 
   const carded = new Set([...covered, ...newRepos].map((r) => r.split("/")[0].toLowerCase()));
-  const also = listOf(Object.keys(ALSO_ORGS).filter((name) => !carded.has(ALSO_ORGS[name].toLowerCase())));
+  const also = Object.keys(ALSO_ORGS).filter((name) => !carded.has(ALSO_ORGS[name].toLowerCase()));
 
-  return { sessions: [...added, ...updated], total: Math.max(live.total, REVIEWED_TOTAL), also };
+  return trim([...added, ...updated], also, Math.max(live.total, REVIEWED_TOTAL));
 }

@@ -14,7 +14,7 @@ export const metadata: Metadata = {
     "Systems and DevOps engineer and open-source contributor from Jabalpur. Linux, containers, Kubernetes, CI/CD and observability.",
   openGraph: {
     title: "Divyanshu Choudhury · Systems & DevOps engineer",
-    description: "Computer science student and open-source contributor, interested in DevOps, distributed systems and backend infrastructure.",
+    description: "I build observability and infrastructure tools and contribute to CPython, OpenTelemetry, Jaeger and conda.",
     type: "website",
     url: "/",
   },

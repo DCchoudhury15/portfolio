@@ -39,7 +39,7 @@ export const projects: Project[] = [
     no: "01 · flagship",
     title: "Taintward",
     hook: "Lets AI agents use customer data without sending it to the LLM.",
-    desc: "Taintward tracks sensitive data like names, SSNs and API keys through every tool call using OpenTelemetry. The LLM only sees placeholders like <PERSON_1>, and real values are tokenized or masked before they reach APIs or logs. It works as a Python SDK, an MCP gateway or an OpenTelemetry Collector policy.",
+    desc: "AI agents often send customer data like names, SSNs and API keys straight to the AI model. Taintward swaps them for placeholders like <PERSON_1>, so the model never sees the real values, and masks them before they reach APIs or logs. It works as a Python SDK, an MCP gateway or an OpenTelemetry Collector policy.",
     stack: ["Python", "Go", "OpenTelemetry", "Rego", "MCP", "Presidio", "Kubernetes"],
     links: [
       { label: "Live site", href: "https://taintward.vercel.app" },
@@ -54,7 +54,7 @@ export const projects: Project[] = [
     no: "02",
     title: "IsoWatch",
     hook: "Catches the writes your database silently lost.",
-    desc: "In PostgreSQL, two requests can overwrite each other with no error. IsoWatch reads each row's version (xmin) on every read and write, builds a dependency graph inside an OpenTelemetry Collector, and marks the trace that lost the write with the SQL and a fix.",
+    desc: "Sometimes two requests save the same PostgreSQL row at the same moment, and one save quietly disappears with no error. IsoWatch spots when this happens, shows you the exact request that lost its data, and suggests how to fix the query.",
     stack: ["Go", "PostgreSQL 18", "OpenTelemetry Collector", "pgx", "Jaeger"],
     links: [
       { label: "Live site", href: "https://isowatch.vercel.app" },
@@ -68,7 +68,7 @@ export const projects: Project[] = [
     no: "03",
     title: "Reprobot",
     hook: "Checks security reports by running them.",
-    desc: "A reporter sends a small repro.yaml with a commit and a proof of concept. Reprobot builds that commit with AddressSanitizer, runs the proof of concept in a sandbox with no network, and labels the report as reproduced, not reproduced or flaky.",
+    desc: "Security teams get lots of bug reports, and checking each one by hand takes hours. With Reprobot, the reporter sends a short file saying which version to build and how to trigger the bug. Reprobot builds it, runs the attack in a locked sandbox and marks the report as confirmed, not confirmed or flaky.",
     stack: ["Go", "Docker", "AddressSanitizer", "PostgreSQL", "pgx"],
     links: [
       { label: "Live site", href: "https://reprobot-two.vercel.app" },
@@ -82,7 +82,7 @@ export const projects: Project[] = [
     no: "04",
     title: "Audio Visualizer",
     hook: "See how a neural network hears.",
-    desc: "A ResNet-style CNN sorts sounds into 50 categories. It runs on a GPU on Modal, and the Next.js site shows the waveform, the spectrogram and what each layer picked up.",
+    desc: "A neural network listens to a sound clip and says which of 50 kinds of sound it is, like a dog barking or rain. The website then shows the waveform, the spectrogram and what each layer of the network reacted to.",
     stack: ["PyTorch", "torchaudio", "Modal", "Next.js", "TypeScript"],
     links: [
       { label: "Live demo", href: "https://audiovisualizer-liard.vercel.app" },
@@ -96,7 +96,7 @@ export const projects: Project[] = [
     no: "05",
     title: "Resumez",
     hook: "Resumes, written a little like code.",
-    desc: "A resume builder for developers. Write with a live preview, pick a template, and show projects with code snippets.",
+    desc: "A resume builder made for developers. You write your resume with a live preview next to it, pick a template, and show your projects with real code snippets instead of plain text.",
     stack: ["JavaScript", "Full-stack web"],
     links: [
       { label: "Live demo", href: "https://resumez-zeta.vercel.app" },
@@ -189,10 +189,13 @@ export const rig = [
 ];
 
 export const about = [
-  "I'm a final-year computer science student at Gyan Ganga Institute of Technology and Sciences in Jabalpur. Most of my time outside classes goes into open source, and I've had pull requests merged into CPython, OpenTelemetry, Jaeger, conda and a few other projects.",
-  "This year I took part in Google Summer of Code with INCF, working on the build setup for the EBRAINS software distribution. A lot of it was getting Spack and EESSI to work together, which taught me a lot about compilers, MPI and CI pipelines.",
-  "I'm most interested in DevOps, distributed systems and backend infrastructure. When I'm not working on those, I'm usually doing competitive programming or building side projects like Taintward.",
-]
+  "Hey, I'm Divyanshu. I spend most of my time building tools for infrastructure and fixing bugs in open-source projects.",
+  "My favourite thing I've built is Taintward, which stops AI agents from leaking customer data. I've also had code merged into CPython, OpenTelemetry and Jaeger, and in summer 2026 I worked on the EBRAINS software builds through Google Summer of Code.",
+];
+
+// The same search the profile README uses: every merged PR I opened on someone else's repository.
+export const mergedPrsUrl =
+  "https://github.com/search?q=type%3Apr+author%3ADCchoudhury15+is%3Amerged+-user%3ADCchoudhury15&type=pullrequests";
 
 export type Artist = { name: string; url: string; art: string | null };
 
