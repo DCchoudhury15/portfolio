@@ -21,12 +21,12 @@ type Body = { name: string; az: number; alt: number; mag: number };
 type Vec = [number, number, number]; // east, north, up
 
 const D = Math.PI / 180;
-const VIEW_AZ = 150; // facing south-south-east
+const VIEW_AZ = 252; // facing west-south-west, towards where the Moon was that night
 const VIEW_ALT = 30;
 const H_FOV = 92; // degrees across the screen
 const EXTRA_W = 1.22; // scene is wider than the screen for pointer parallax
 const EXTRA_H = 1.7; // and taller, so scrolling can tilt the view
-const SPIN = 1 * D; // how far the sky turns each second, about the pace of a night-sky time-lapse video
+const SPIN = 0.5 * D; // how far the sky turns each second: you can see it turn, and the Moon stays up for a couple of minutes
 
 const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -96,7 +96,8 @@ const STARS: Star[] = [
   ...(sky.bodies as Body[]).filter((b) => b.name !== "Sun" && b.name !== "Moon").map((b) =>
     ({ ...polar(b.az, b.alt), mag: b.mag, bv: 0, c: "255,246,228", planet: true })),
 ];
-const MOON = (() => { const m = (sky.bodies as Body[]).find((b) => b.name === "Moon")!; return polar(m.az, m.alt); })();
+const body = (name: string) => { const b = (sky.bodies as Body[]).find((x) => x.name === name)!; return polar(b.az, b.alt); };
+const MOON = body("Moon"), SUN = body("Sun");
 // Where a star is after the sky has turned by an angle with cosine ct and sine st.
 const turned = (p: { sd: number; A: number; B: number }, ct: number, st: number): Vec => {
   const ch = p.A * ct - p.B * st, sh = p.B * ct + p.A * st;
@@ -109,9 +110,11 @@ const FRAG = `
 precision highp float;
 uniform vec2 uOrigin; uniform float uS; uniform float uDpr; uniform float uH;
 uniform vec3 uF; uniform vec3 uR; uniform vec3 uUp;
-uniform vec2 uLat; uniform float uLst; uniform vec2 uCell; uniform vec3 uMoon;
+uniform vec2 uLat; uniform float uLst; uniform vec2 uCell; uniform vec3 uMoon; uniform vec3 uSun; uniform float uMoonVis;
 const float D = 0.0174532925;
 const float TAU = 6.2831853;
+// The Moon is drawn about four times its real size, so it reads as the Moon and not a bright star.
+const float MOON_R = 1.0*D;
 // J2000 equatorial to galactic rotation.
 const vec3 G0 = vec3(-0.0548755604, -0.8734370902, -0.4838350155);
 const vec3 G1 = vec3(0.4941094279, -0.44482963, 0.7469822445);
@@ -176,6 +179,27 @@ void main(){
       float tint = hash(cell + 88.1);
       col = mix(col, tint < 0.2 ? vec3(255.0, 220.0, 190.0) : tint < 0.4 ? vec3(200.0, 215.0, 255.0) : vec3(235.0, 235.0, 245.0), a);
     }
+    // The Moon: a wide glow round it, then only the part of its disc lit by the Sun, so it shows
+    // the crescent it really was that night. The unlit part is invisible against the sky.
+    float cm = dot(v, uMoon), ang = acos(clamp(cm, -1.0, 1.0));
+    float moonExt = extinction(asin(clamp(uMoon.z, -1.0, 1.0))/D);
+    float litShare = 0.5 - 0.5*dot(uMoon, uSun); // how much of the disc is lit
+    col += vec3(170.0, 180.0, 205.0)*(1.6*exp(-ang/(1.5*D)) + 0.75*exp(-ang/(5.0*D)) + 0.25*exp(-ang/(16.0*D)))*litShare*moonExt*uMoonVis;
+    if (uMoonVis > 0.0 && ang < MOON_R*1.2) {
+      vec3 t1 = normalize(cross(uMoon, vec3(0.0, 0.0, 1.0))), t2 = cross(t1, uMoon);
+      vec2 q = vec2(dot(v, t1), dot(v, t2))/sin(MOON_R);
+      float qq = dot(q, q);
+      if (qq < 1.0) {
+        vec3 n = q.x*t1 + q.y*t2 - sqrt(1.0 - qq)*uMoon; // the surface, facing us
+        float sunlit = smoothstep(-0.04, 0.06, dot(n, uSun));
+        // Bright white as it looks from Earth, with only the faint grey patches of the seas on it.
+        float maria = smoothstep(0.42, 0.68, fbm(q*2.2 + vec2(3.1, 7.7)));
+        vec3 surface = vec3(255.0, 254.0, 250.0)*(1.0 - 0.13*maria);
+        float pix = (1.0 + Z)/(2.0*uS); // one CSS pixel, as an angle
+        float edge = clamp((MOON_R - ang)/pix + 0.5, 0.0, 1.0);
+        col = mix(col, surface, edge*sunlit*uMoonVis);
+      }
+    }
     col += vec3(hash(gl_FragCoord.xy), hash(gl_FragCoord.yx + 7.0), hash(gl_FragCoord.xy + 13.0))*2.0 - 1.0;
   }
   gl_FragColor = vec4(col/255.0, 1.0);
@@ -188,6 +212,7 @@ precision highp float;
 attribute vec3 aPolar; attribute vec4 aLook; // sd, A, B | magnitude, colour index, planet, twinkle phase
 uniform vec2 uTurn; uniform vec2 uLat; uniform vec3 uF; uniform vec3 uR; uniform vec3 uUp;
 uniform vec2 uOrigin; uniform float uS; uniform float uDpr; uniform vec2 uSize; uniform float uTime; uniform float uTwinkle;
+uniform vec3 uMoon; uniform float uMoonVis;
 varying vec3 vCol; varying vec3 vHaloCol; varying float vA; varying float vR; varying float vHalo; varying float vSize;
 const float D = 0.0174532925;
 vec3 starColour(float bv){
@@ -200,7 +225,8 @@ void main(){
   float ch = aPolar.y*uTurn.x - aPolar.z*uTurn.y, sh = aPolar.z*uTurn.x + aPolar.y*uTurn.y;
   vec3 v = vec3(-sh, aPolar.x*uLat.y - ch*uLat.x, aPolar.x*uLat.x + ch*uLat.y);
   float Z = dot(v, uF);
-  if (v.z < 0.0 || Z < -0.3) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
+  // Below the horizon, behind the viewer, or hidden behind the Moon's disc.
+  if (v.z < 0.0 || Z < -0.3 || (uMoonVis > 0.5 && dot(v, uMoon) > cos(1.05*D))) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
   float alt = asin(min(v.z, 1.0))/D;
   float k = 2.0*uS/(1.0 + Z);
   vec2 p = vec2(uOrigin.x + k*dot(v, uR), uOrigin.y - k*dot(v, uUp));
@@ -302,7 +328,8 @@ void main(){
   gl_FragColor = vec4(c/255.0, a);
 }`;
 
-type SkyView = { ox: number; oy: number; s: number; dpr: number; w: number; h: number; angle: number; time: number; twinkle: boolean; cell: [number, number]; snow: number };
+// moon: how much of the Moon shows, 0 (just exploded) to 1.
+type SkyView = { ox: number; oy: number; s: number; dpr: number; w: number; h: number; angle: number; time: number; twinkle: boolean; cell: [number, number]; snow: number; moon: number };
 
 function compile(gl: WebGLRenderingContext, vert: string, frag: string) {
   const prog = gl.createProgram()!;
@@ -332,8 +359,8 @@ function createSkyRenderer(canvas: HTMLCanvasElement, f: Vec, right: Vec, up: Ve
   gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
 
   const loc = (prog: WebGLProgram, names: string[]) => Object.fromEntries(names.map((n) => [n, gl.getUniformLocation(prog, n)]));
-  const u = loc(sky, ["uOrigin", "uS", "uDpr", "uH", "uF", "uR", "uUp", "uLat", "uLst", "uCell", "uMoon"]);
-  const us = loc(stars, ["uTurn", "uLat", "uF", "uR", "uUp", "uOrigin", "uS", "uDpr", "uSize", "uTime", "uTwinkle"]);
+  const u = loc(sky, ["uOrigin", "uS", "uDpr", "uH", "uF", "uR", "uUp", "uLat", "uLst", "uCell", "uMoon", "uSun", "uMoonVis"]);
+  const us = loc(stars, ["uTurn", "uLat", "uF", "uR", "uUp", "uOrigin", "uS", "uDpr", "uSize", "uTime", "uTwinkle", "uMoon", "uMoonVis"]);
   const ul = loc(land, ["uOrigin", "uS", "uDpr", "uH", "uF", "uR", "uUp", "uMoon", "uSnow"]);
   const aLand = gl.getAttribLocation(land, "aPos");
   gl.useProgram(land);
@@ -360,6 +387,8 @@ function createSkyRenderer(canvas: HTMLCanvasElement, f: Vec, right: Vec, up: Ve
     gl.uniform1f(u.uLst, (((sky_lst + v.angle) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI));
     gl.uniform2f(u.uCell, v.cell[0], v.cell[1]);
     gl.uniform3fv(u.uMoon, turned(MOON, ct, st));
+    gl.uniform3fv(u.uSun, turned(SUN, ct, st));
+    gl.uniform1f(u.uMoonVis, v.moon);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.disableVertexAttribArray(aPos);
     // The stars over it.
@@ -373,6 +402,8 @@ function createSkyRenderer(canvas: HTMLCanvasElement, f: Vec, right: Vec, up: Ve
     gl.uniform1f(us.uS, v.s); gl.uniform1f(us.uDpr, v.dpr);
     gl.uniform2f(us.uSize, v.w, v.h);
     gl.uniform1f(us.uTime, v.time); gl.uniform1f(us.uTwinkle, v.twinkle ? 1 : 0);
+    gl.uniform3fv(us.uMoon, turned(MOON, ct, st));
+    gl.uniform1f(us.uMoonVis, v.moon);
     gl.drawArrays(gl.POINTS, 0, STARS.length);
     gl.disableVertexAttribArray(aPolar); gl.disableVertexAttribArray(aLook);
     // The mountains in front of everything.
@@ -475,6 +506,74 @@ export default function NightSky() {
 
       hot.forEach((e, n) => { const p = place(n, ct, st, offX, offY, true); if (p) drawHot(p, n, e, ms / 1000); });
       drawHerd(offX, offY);
+      drawBoom(ms, offX, offY, ct, st);
+    };
+
+    // ---- the Moon: click it and it explodes, then slowly comes back ----
+    const MOON_R = 1.0 * D; // the same size as in the sky shader
+    let moonVis = 1, goneAt = -1e9;
+    type Shard = { vx: number; vy: number; life: number; size: number; col: string; spin: number };
+    let boom: { t0: number; shards: Shard[] } | null = null;
+    const moonAt = (ct: number, st: number, offX: number, offY: number) => {
+      const v = turned(MOON, ct, st), Z = dot(v, f);
+      if (v[2] < 0 || Z < -0.3) return null;
+      const k = (2 * s) / (1 + Z);
+      return { x: ox - offX + k * dot(v, right), y: oy - offY - k * dot(v, up), r: k * Math.sin(MOON_R) };
+    };
+    const explode = (ms: number) => {
+      const shards: Shard[] = [];
+      for (let i = 0; i < 240; i++) {
+        const a = Math.random() * Math.PI * 2, sp = 70 + Math.random() * Math.random() * 720;
+        const c = Math.random();
+        shards.push({
+          vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1400 + Math.random() * 2800, size: 1 + Math.random() * 2.8,
+          col: c < 0.7 ? "255,255,250" : c < 0.85 ? "255,226,170" : "190,214,255", spin: Math.random() * 6.28,
+        });
+      }
+      boom = { t0: ms, shards };
+      goneAt = ms;
+    };
+    const drawBoom = (ms: number, offX: number, offY: number, ct: number, st: number) => {
+      if (!boom) return;
+      const t = ms - boom.t0;
+      if (t > 4300) { boom = null; return; }
+      const m = moonAt(ct, st, offX, offY);
+      if (!m) return;
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      // The flash, and a shockwave ring racing outwards.
+      const flash = Math.max(0, 1 - t / 600);
+      if (flash > 0) {
+        const fr = m.r * (2 + 6 * (1 - flash));
+        const g = ctx.createRadialGradient(m.x, m.y, 0, m.x, m.y, fr);
+        g.addColorStop(0, `rgba(255,255,250,${0.95 * flash})`); g.addColorStop(0.35, `rgba(220,230,255,${0.45 * flash})`); g.addColorStop(1, "rgba(200,215,255,0)");
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(m.x, m.y, fr, 0, Math.PI * 2); ctx.fill();
+      }
+      const ring = Math.min(1, t / 1400);
+      if (ring < 1) {
+        ctx.strokeStyle = `rgba(210,225,255,${0.55 * (1 - ring)})`; ctx.lineWidth = 2 + 6 * (1 - ring);
+        ctx.beginPath(); ctx.arc(m.x, m.y, m.r + ring * 340, 0, Math.PI * 2); ctx.stroke();
+      }
+      // The shards fly out, slow down, twinkle and fade, leaving short glowing trails.
+      for (const p of boom.shards) {
+        const life = t / p.life;
+        if (life >= 1) continue;
+        const sec = t / 1000, ease = (1 - Math.exp(-2.2 * sec)) / 2.2;
+        const x = m.x + p.vx * ease, y = m.y + p.vy * ease + 18 * sec * sec;
+        const back = Math.exp(-2.2 * sec) * 0.06;
+        const a = (1 - life) * (0.75 + 0.25 * Math.sin(t / 60 + p.spin));
+        ctx.strokeStyle = `rgba(${p.col},${a * 0.5})`; ctx.lineWidth = p.size * 0.8;
+        ctx.beginPath(); ctx.moveTo(x - p.vx * back, y - p.vy * back); ctx.lineTo(x, y); ctx.stroke();
+        ctx.fillStyle = `rgba(${p.col},${a})`;
+        ctx.beginPath(); ctx.arc(x, y, p.size * (1 - life * 0.5), 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    };
+    // Is the pointer on the Moon (with a little room round it, so it is easy to hit)?
+    const onMoon = (x: number, y: number) => {
+      if (moonVis < 0.9) return false;
+      const m = moonAt(turn.ct, turn.st, turn.offX, turn.offY);
+      return !!m && Math.hypot(x - m.x, y - m.y) < Math.max(18, m.r * 1.6);
     };
 
     // The deer stand along the crest of the middle range, dark against the paler far peaks and
@@ -535,9 +634,21 @@ export default function NightSky() {
       if (e.pointerType === "touch") return; // fingers tap stars instead; tilt moves the sky
       tx = (e.clientX / w - 0.5) * 2; ty = (e.clientY / h - 0.5) * 2;
       aimX = e.clientX; aimY = e.clientY; aimSeen = true; aimOn = overOpenSky(e.target as Element);
+      const pointing = aimOn && onMoon(e.clientX, e.clientY);
+      if (pointing !== overMoon) { overMoon = pointing; document.body.style.cursor = pointing ? "pointer" : ""; }
     };
     // On a phone, tapping open sky lights up the nearest star for a moment.
     let tapTimer: ReturnType<typeof setTimeout> | undefined;
+    let overMoon = false;
+    // A click or tap on the Moon blows it up; anywhere else, a tap lights up the nearest star.
+    const onPress = (e: PointerEvent) => {
+      if (overOpenSky(e.target as Element) && onMoon(e.clientX, e.clientY)) {
+        explode(performance.now());
+        overMoon = false; document.body.style.cursor = "";
+        return;
+      }
+      onTap(e);
+    };
     const onTap = (e: PointerEvent) => {
       if (e.pointerType !== "touch" || !overOpenSky(e.target as Element)) return;
       const n = nearestStar(e.clientX, e.clientY, 36);
@@ -607,13 +718,16 @@ export default function NightSky() {
         nextMeteor = ms - start + 3000 + Math.random() * 7000;
       }
       const meteorLive = meteors.some((m) => ms - m.t0 < m.dur);
+      // After exploding, the Moon stays gone for a few seconds, then fades back in.
+      const since = ms - goneAt;
+      moonVis = since < 5000 ? 0 : Math.min(1, (since - 5000) / 2500);
       stepHerd(herd, dt / 60);
-      const lively = moved || hot.size > 0 || meteorLive;
+      const lively = moved || hot.size > 0 || meteorLive || !!boom || moonVis < 1;
 
       // The slow turning alone needs only about 30 frames a second; scrolling, the pointer,
       // shooting stars and lit stars get every frame.
       if (lively || ms - lastSky > 33) {
-        renderSky?.({ ox: ox - offX, oy: oy - offY, s, dpr, w, h, angle, time: ms / 1000, twinkle: true, cell, snow: snowLine });
+        renderSky?.({ ox: ox - offX, oy: oy - offY, s, dpr, w, h, angle, time: ms / 1000, twinkle: true, cell, snow: snowLine, moon: moonVis });
         lastSky = ms;
       }
       if (lively || overlayBusy) {
@@ -627,7 +741,7 @@ export default function NightSky() {
     const still = () => {
       readScroll();
       const rg = range();
-      renderSky?.({ ox: ox - rg.x, oy: oy - scroll * rg.y, s, dpr, w, h, angle: 0, time: 0, twinkle: false, cell, snow: snowLine });
+      renderSky?.({ ox: ox - rg.x, oy: oy - scroll * rg.y, s, dpr, w, h, angle: 0, time: 0, twinkle: false, cell, snow: snowLine, moon: 1 });
       drawOverlay(0, rg.x, scroll * rg.y, 1, 0);
     };
 
@@ -647,7 +761,7 @@ export default function NightSky() {
       document.addEventListener("mouseout", onLeaveWindow);
       window.addEventListener("deviceorientation", onTilt);
       window.addEventListener("pointerdown", askTilt, { once: true });
-      window.addEventListener("pointerdown", onTap, { passive: true });
+      window.addEventListener("pointerdown", onPress, { passive: true });
     }
     let timer: ReturnType<typeof setTimeout>;
     const onResize = () => { clearTimeout(timer); timer = setTimeout(() => { hot.clear(); hover = -1; render(); readScroll(); lastX = NaN; overlayBusy = true; if (reduced) still(); }, 200); };
@@ -660,7 +774,8 @@ export default function NightSky() {
       document.removeEventListener("mouseout", onLeaveWindow);
       window.removeEventListener("deviceorientation", onTilt);
       window.removeEventListener("pointerdown", askTilt);
-      window.removeEventListener("pointerdown", onTap);
+      window.removeEventListener("pointerdown", onPress);
+      document.body.style.cursor = "";
       clearTimeout(tapTimer);
       window.removeEventListener("resize", onResize);
     };

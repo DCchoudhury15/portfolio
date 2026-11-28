@@ -16,9 +16,9 @@ export type Deer = {
 
 export function makeHerd(): Deer[] {
   const herd: [number, 1 | -1, boolean, number][] = [
-    [121, 1, true, 1.05], [122.4, 1, false, 0.95], [123.6, 1, false, 0.7],
-    [156.5, -1, false, 0.95], [158.2, -1, true, 1.05],
-    [164, 1, false, 0.92],
+    [236.4, 1, true, 1.05], [237.8, 1, false, 0.95], [239, 1, false, 0.7],
+    [270.4, -1, false, 0.95], [272.2, -1, true, 1.05],
+    [276.5, 1, false, 0.92],
   ];
   return herd.map(([az, dir, stag, size], i) => ({
     az, home: az, dir, stag, size,
