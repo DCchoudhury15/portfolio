@@ -10,7 +10,7 @@ export const profile = {
   github: "https://github.com/DCchoudhury15",
   gitlab: "https://gitlab.com/divyanshuchoudhury51",
   linkedin: "https://www.linkedin.com/in/divyanshu-choudhury",
-  x: "https://x.com/Divyanscpu15",
+  x: "https://x.com/nullputtar",
   instagram: "https://www.instagram.com/ch.divyanshu/",
   spotify: "https://open.spotify.com/user/31xuzvnbhcvlh6ratn7t4dbb6yka",
   // A Blend invite link from the Spotify app (Create Blend > Invite > Copy link). The button stays hidden while empty.
