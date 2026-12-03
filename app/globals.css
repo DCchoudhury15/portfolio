@@ -29,7 +29,10 @@ a { color: inherit; }
 
 /* ---------- Night sky ---------- */
 .night-sky { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
-/* The pine down the right side of the page and the owl that lives in it. */
+/* The pine down the right side of the page and the owl that lives in it. The body is the tree's
+   box and cuts off anything past the screen edge (the owl's frame on the outermost branches), so a
+   phone never widens the page to fit it. */
+body { position: relative; overflow-x: clip; }
 .owl-tree { position: absolute; top: 0; right: 0; width: 220px; z-index: 1; pointer-events: none; overflow: visible; }
 .owl-tree .tree-art { position: absolute; inset: 0; }
 .owl-tree canvas { position: absolute; left: 0; display: block; }
@@ -39,11 +42,15 @@ a { color: inherit; }
 .owl-hit { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
 .owl.flying .owl-hit { pointer-events: none; }
 .owl.on { opacity: 1; }
-/* Keep the text clear of the tree and the owl. The tree's branches reach about 216px in from the
-   right edge on wide screens, so the content stops at least 34px short of them; on very wide
-   screens the normal margin is already enough. On phones and tablets the tree is a narrow strip
-   reaching about 70px in. */
-main .wrap { padding-right: max(24px, calc(250px - (100vw - 1180px) / 2)); }
+/* Keep the text clear of the tree and the owl, with the same space on both sides of it. On wide
+   screens the tree's branches reach about 220px in from the right edge, so the content is centred
+   in the part of the page left of the tree, and the nav and hero share its left edge. On phones and
+   tablets the tree is a narrow strip reaching about 70px in. */
+:root { --content: 1132px; }
+@media (min-width: 1100px) {
+  .wrap { --side: max(clamp(40px, 5%, 96px), calc((100% - 220px - var(--content)) / 2)); max-width: none; margin-inline: 0; padding-inline: var(--side); }
+  main .wrap { padding-right: calc(var(--side) + 220px); }
+}
 @media (max-width: 1099px) { main .wrap { padding-right: 92px; } main .sessions, main .repeat { margin-right: 0; } }
 .sky-note { margin: 0 auto; padding-block: 8px 0; text-align: center; font: italic 400 15px/1.5 var(--body); color: var(--muted); opacity: .8; }
 
@@ -77,6 +84,8 @@ main .wrap { padding-right: max(24px, calc(250px - (100vw - 1180px) / 2)); }
 .hero h1 em { font-style: normal; color: var(--gold); }
 /* Beside the photo: size the name to the column left over so "Choudhury" never runs under the photo. */
 @media (min-width: 601px) { .hero h1 { font-size: max(58px, min(calc(19.2vw - 55px), calc(15vw - 20px), 148px)); } }
+/* From 1100px the hero has wider side margins (see .wrap), so the name is a little smaller just above that, to stay clear of the photo. */
+@media (min-width: 1100px) { .hero h1 { font-size: min(calc(15vw - 32px), 148px); } }
 .hero .lede { margin: 0; max-width: 34em; font-size: clamp(19px, 2vw, 23px); line-height: 1.5; color: #d9d0c2; }
 .cta { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-top: 6px; }
 .btn { appearance: none; cursor: pointer; display: inline-flex; align-items: center; gap: 12px; border-radius: 999px; padding: 15px 26px; font: 600 15px/1 var(--ui); letter-spacing: .02em; text-decoration: none; border: 1px solid transparent; transition: transform .2s, background .2s, border-color .2s, color .2s; }
@@ -253,8 +262,12 @@ main { overflow-x: clip; }
      with the description and links running full width underneath. */
   /* Projects: the painting full width on top, then the text. */
   .record, .record:nth-child(even) { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-  .record .sleeve, .record:nth-child(even) .sleeve { order: 0; width: 100%; }
-  .sleeve img, .sleeve canvas { inset: -8%; width: 116%; height: 116%; }
+  /* The painting runs from the screen's left edge to the tree, and only its outer edges fade, so
+     it reads as a picture on a small screen instead of a faded spot in the middle. */
+  .record .sleeve, .record:nth-child(even) .sleeve { order: 0; width: calc(100% + 42px); max-width: none; margin-left: -20px; }
+  .sleeve img, .sleeve canvas { inset: 0; width: 100%; height: 100%;
+    -webkit-mask-image: linear-gradient(to right, transparent, rgba(0,0,0,.25) 7%, rgba(0,0,0,.7) 15%, #000 25%, #000 75%, rgba(0,0,0,.7) 85%, rgba(0,0,0,.25) 93%, transparent), linear-gradient(to bottom, transparent, rgba(0,0,0,.25) 8%, rgba(0,0,0,.7) 17%, #000 28%, #000 72%, rgba(0,0,0,.7) 83%, rgba(0,0,0,.25) 92%, transparent);
+    mask-image: linear-gradient(to right, transparent, rgba(0,0,0,.25) 7%, rgba(0,0,0,.7) 15%, #000 25%, #000 75%, rgba(0,0,0,.7) 85%, rgba(0,0,0,.25) 93%, transparent), linear-gradient(to bottom, transparent, rgba(0,0,0,.25) 8%, rgba(0,0,0,.7) 17%, #000 28%, #000 72%, rgba(0,0,0,.7) 83%, rgba(0,0,0,.25) 92%, transparent); }
   .record .info { gap: 12px; }
   .record .no { font-size: 15px; }
   .record h3 { font-size: 34px; }
@@ -297,4 +310,4 @@ main { overflow-x: clip; }
   .socials a, .socials button { width: clamp(30px, calc((100vw - 152px) / 7), 48px); height: auto; aspect-ratio: 1; }
 }
 /* Large screens: let the page use more of the width. */
-@media (min-width: 1800px) { .wrap { max-width: 1400px; } }
+@media (min-width: 1800px) { :root { --content: 1352px; } }

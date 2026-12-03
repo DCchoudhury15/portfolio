@@ -101,6 +101,9 @@ export function flowPainting(canvas: HTMLCanvasElement, img: HTMLImageElement, f
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
   let w = 0, h = 0;
+  // Canvas pixels per CSS pixel, when more than one: strokes are this much wider, longer and
+  // fewer per canvas pixel, so they look the same, only sharper.
+  let dense = 1;
   let pixels = new Uint8ClampedArray(0);
   let field: Field = { cols: 1, rows: 1, cell: 1, dx: new Float32Array(1), dy: new Float32Array(1) };
   // Particles: position, current direction, remaining life and the paint colour they carry.
@@ -143,23 +146,27 @@ export function flowPainting(canvas: HTMLCanvasElement, img: HTMLImageElement, f
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
 
-  // Size to the box, crop the painting to cover it, and read its strokes. One pixel per CSS
-  // pixel at most: the paint is soft, and it keeps the work small.
+  // Size to the box, crop the painting to cover it, and read its strokes. Large paintings get one
+  // pixel per CSS pixel at most (and at most 1100 across): the paint is soft, and it keeps the work
+  // small. Small ones, on phones, get up to two per CSS pixel (about 720 across at most), because a
+  // phone screen has two or three pixels for each one and would show them blurred.
   const fit = () => {
     const box = canvas.getBoundingClientRect();
-    const k0 = Math.min(1, 1100 / Math.max(box.width, box.height, 1));
+    const long = Math.max(box.width, box.height, 1);
+    const k0 = Math.min(1100 / long, Math.max(1, Math.min(window.devicePixelRatio || 1, 2, 720 / long)));
+    dense = Math.max(1, k0);
     w = canvas.width = base.width = Math.max(2, Math.round(box.width * k0));
     h = canvas.height = base.height = Math.max(2, Math.round(box.height * k0));
     const k = Math.max(w / img.naturalWidth, h / img.naturalHeight);
     const dw = img.naturalWidth * k, dh = img.naturalHeight * k;
     bctx.drawImage(img, (w - dw) * focus[0], (h - dh) * focus[1], dw, dh);
     pixels = bctx.getImageData(0, 0, w, h).data;
-    field = strokeField(pixels, w, h, 4);
+    field = strokeField(pixels, w, h, Math.round(4 * dense));
     gl.viewport(0, 0, w, h);
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, base);
     drawFade(1);
-    n = Math.min(MAX_STROKES, Math.round(((w * h) / AREA_PER_STROKE) * Math.min(1, 0.4 + 0.6 * vivid)));
+    n = Math.min(MAX_STROKES, Math.round(((w * h) / (AREA_PER_STROKE * dense * dense)) * Math.min(1, 0.4 + 0.6 * vivid)));
     x = new Float32Array(n); y = new Float32Array(n); vx = new Float32Array(n); vy = new Float32Array(n); life = new Float32Array(n);
     col = new Float32Array(n * 3); verts = new Float32Array(n * 6 * 5);
     gl.bindBuffer(gl.ARRAY_BUFFER, lines);
@@ -184,7 +191,7 @@ export function flowPainting(canvas: HTMLCanvasElement, img: HTMLImageElement, f
       }
     }
     // Move every stroke along the paint and lay it down as a thin quad from where it was.
-    const v0 = 0.82 * speed, half = strokeWidth / 2;
+    const v0 = 0.82 * speed * dense, half = (strokeWidth * dense) / 2;
     let m = 0;
     for (let i = 0; i < n; i++) {
       if (--life[i] <= 0) { spawn(i); continue; }
