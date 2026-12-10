@@ -8,3 +8,5 @@ next-env.d.ts
 .vercel
 .DS_Store
 top-artists.json
+public/blog/_local/
+content/blog/.trash/

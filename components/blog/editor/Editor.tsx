@@ -1,0 +1,416 @@
+"use client";
+
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import Link from "next/link";
+import {
+  linkKind, mediaPath, newId, splitParagraphs, spotifyEmbed, youtubeId,
+  type Block, type Media, type PostFields, type Side,
+} from "@/lib/postFormat";
+
+/* The writing screen. It is laid out like the finished post: the text in the middle and a
+   margin on each side. Beside any paragraph you can drop or pick a photo or video, or paste a
+   YouTube link, on the left or the right; between paragraphs you can put one in the middle.
+   Everything saves by itself a moment after you stop typing (or press Ctrl+S). */
+
+type Cat = { id: string; label: string; color: string };
+type Status = "saved" | "dirty" | "saving" | "error";
+
+const SIDES: { id: Side; label: string; title: string }[] = [
+  { id: "left", label: "◧", title: "Left margin" },
+  { id: "center", label: "▣", title: "Middle, text width" },
+  { id: "wide", label: "▭", title: "Middle, wide" },
+  { id: "right", label: "◨", title: "Right margin" },
+];
+
+async function api(body: unknown) {
+  const r = await fetch("/api/blog-editor", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `Save failed (${r.status})`);
+  return j;
+}
+
+const ACCEPT = "image/*,video/mp4,video/webm,audio/*,.m4a,.flac,.opus";
+
+async function uploadFile(slug: string, file: File): Promise<{ src: string; kind: "image" | "video" | "audio" }> {
+  const fd = new FormData();
+  fd.set("slug", slug);
+  fd.set("file", file);
+  const r = await fetch("/api/blog-editor", { method: "POST", body: fd });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `Upload failed (${r.status})`);
+  return j;
+}
+
+/** A textarea that grows with its text, so the page reads like the post. */
+function AutoText(props: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [props.value]);
+  return <textarea ref={ref} rows={1} {...props} />;
+}
+
+export default function Editor({ slug, initialFields, initialBlocks, cats }: {
+  slug: string; initialFields: PostFields; initialBlocks: Block[]; cats: Cat[];
+}) {
+  const [fields, setFields] = useState(initialFields);
+  const [blocks, setBlocks] = useState(initialBlocks);
+  const [status, setStatus] = useState<Status>("saved");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState<string | null>(null); // which drop zone is uploading
+  const latest = useRef({ fields, blocks });
+  latest.current = { fields, blocks };
+  const lastSaved = useRef(JSON.stringify({ fields: initialFields, blocks: initialBlocks }));
+
+  const color = cats.find((c) => c.id === fields.category)?.color ?? "#cfa24a";
+
+  const save = useCallback(async () => {
+    setStatus("saving");
+    const snap = JSON.stringify(latest.current);
+    try {
+      await api({ action: "save", slug, ...latest.current });
+      lastSaved.current = snap;
+      setStatus(JSON.stringify(latest.current) === snap ? "saved" : "dirty");
+      setError("");
+    } catch (e) {
+      setStatus("error");
+      setError((e as Error).message);
+    }
+  }, [slug]);
+
+  // Save a moment after the last change.
+  useEffect(() => {
+    if (JSON.stringify({ fields, blocks }) === lastSaved.current) return;
+    setStatus("dirty");
+    const t = setTimeout(save, 1200);
+    return () => clearTimeout(t);
+  }, [fields, blocks, save]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); save(); }
+    };
+    const onLeave = (e: BeforeUnloadEvent) => { if (status === "dirty" || status === "saving") e.preventDefault(); };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("beforeunload", onLeave);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("beforeunload", onLeave); };
+  }, [save, status]);
+
+  const setField = <K extends keyof PostFields>(k: K, v: PostFields[K]) => setFields((f) => ({ ...f, [k]: v }));
+
+  /* ---- blocks ---- */
+  const updateBlock = (id: string, fn: (b: Block) => Block) => setBlocks((bs) => bs.map((b) => (b.id === id ? fn(b) : b)));
+
+  // A paragraph with a blank line inside becomes several paragraphs, so each can hold its own photos.
+  const splitBlock = (id: string) => setBlocks((bs) => {
+    const i = bs.findIndex((b) => b.id === id);
+    const parts = splitParagraphs(bs[i].text);
+    if (parts.length < 2) return bs;
+    const pieces = parts.map((t, k) => ({ id: k === 0 ? bs[i].id : newId(), text: t, media: k === 0 ? bs[i].media : [] }));
+    return [...bs.slice(0, i), ...pieces, ...bs.slice(i + 1)];
+  });
+
+  const addBlockAfter = (index: number) => setBlocks((bs) => {
+    const nb = { id: newId(), text: "", media: [] };
+    setTimeout(() => document.querySelector<HTMLTextAreaElement>(`[data-block="${nb.id}"]`)?.focus(), 30);
+    return [...bs.slice(0, index + 1), nb, ...bs.slice(index + 1)];
+  });
+
+  const removeBlock = (id: string) => setBlocks((bs) => {
+    if (bs.length === 1) return [{ ...bs[0], text: "" }];
+    const i = bs.findIndex((b) => b.id === id);
+    const keep = bs[i].media;
+    const rest = bs.filter((b) => b.id !== id);
+    // Its photos move to the next paragraph (or the one before, if it was last).
+    const j = Math.min(i, rest.length - 1);
+    rest[j] = { ...rest[j], media: [...keep, ...rest[j].media] };
+    return rest;
+  });
+
+  /* ---- media ---- */
+  const findMedia = (bs: Block[], mid: string) => {
+    for (const b of bs) { const m = b.media.find((x) => x.id === mid); if (m) return m; }
+  };
+  const updateMedia = (mid: string, patch: Partial<Media>) =>
+    setBlocks((bs) => bs.map((b) => ({ ...b, media: b.media.map((m) => (m.id === mid ? { ...m, ...patch } : m)) })));
+  const removeMedia = (mid: string) => setBlocks((bs) => bs.map((b) => ({ ...b, media: b.media.filter((m) => m.id !== mid) })));
+  const moveMedia = (mid: string, toBlock: string, side?: Side) => setBlocks((bs) => {
+    const m = findMedia(bs, mid);
+    if (!m) return bs;
+    const moved = { ...m, side: side ?? m.side };
+    return bs.map((b) => {
+      const media = b.media.filter((x) => x.id !== mid);
+      return b.id === toBlock ? { ...b, media: [...media, moved] } : { ...b, media };
+    });
+  });
+  const shiftMedia = (mid: string, dir: -1 | 1) => {
+    const i = blocks.findIndex((b) => b.media.some((m) => m.id === mid));
+    const j = i + dir;
+    if (j >= 0 && j < blocks.length) moveMedia(mid, blocks[j].id);
+  };
+
+  const addFiles = async (blockId: string, side: Side, files: FileList | File[], zone: string) => {
+    setBusy(zone);
+    setError("");
+    for (const file of Array.from(files)) {
+      try {
+        const { src, kind } = await uploadFile(slug, file);
+        const m: Media = { id: newId(), kind, side, src, caption: "" };
+        updateBlock(blockId, (b) => ({ ...b, media: [...b.media, m] }));
+      } catch (e) {
+        setError(`${file.name}: ${(e as Error).message}`);
+      }
+    }
+    setBusy(null);
+  };
+
+  // A pasted YouTube or Spotify link (song, album, playlist, artist or podcast).
+  const linkMedia = (side: Side, url: string): Media | undefined => {
+    const kind = linkKind(url.trim());
+    if (!kind) { setError("Paste a YouTube link or a Spotify share link (song, album, playlist, artist or podcast)."); return undefined; }
+    setError("");
+    return { id: newId(), kind, side, src: url.trim(), caption: "" };
+  };
+  const addLink = (blockId: string, side: Side, url: string) => {
+    const m = linkMedia(side, url);
+    if (!m) return false;
+    updateBlock(blockId, (b) => ({ ...b, media: [...b.media, m] }));
+    return true;
+  };
+
+  /** A place that takes new files, a YouTube link, or a media card dragged from elsewhere. */
+  const dropProps = (blockId: string, side: Side, zone: string) => ({
+    onDragOver: (e: React.DragEvent) => { e.preventDefault(); (e.currentTarget as HTMLElement).classList.add("over"); },
+    onDragLeave: (e: React.DragEvent) => (e.currentTarget as HTMLElement).classList.remove("over"),
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault();
+      (e.currentTarget as HTMLElement).classList.remove("over");
+      const mid = e.dataTransfer.getData("application/x-blog-media");
+      if (mid) moveMedia(mid, blockId, side);
+      else if (e.dataTransfer.files.length) addFiles(blockId, side, e.dataTransfer.files, zone);
+    },
+  });
+
+  /* ---- cover ---- */
+  const coverInput = useRef<HTMLInputElement>(null);
+  const setCover = async (file: File) => {
+    setBusy("cover");
+    try {
+      const { src, kind } = await uploadFile(slug, file);
+      if (kind !== "image") throw new Error("The cover has to be a picture.");
+      setField("cover", src);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+    setBusy(null);
+  };
+
+  const statusText = { saved: "Saved", dirty: "Unsaved changes", saving: "Saving…", error: "Not saved" }[status];
+
+  return (
+    <div className="ed" style={{ ["--c" as string]: color }}>
+      <div className="ed-bar ui">
+        <Link href="/blog/write">← All posts</Link>
+        <span className={`ed-status ${status}`}>{statusText}</span>
+        <label className="ed-toggle">
+          <input type="checkbox" checked={!fields.draft} onChange={(e) => setField("draft", !e.target.checked)} />
+          <span>{fields.draft ? "Draft, only on localhost" : "Ready to publish"}</span>
+        </label>
+        <a className="ed-btn" href={`/blog/${slug}`} target="_blank" rel="noopener">Preview ↗</a>
+        <button className="ed-btn primary" type="button" onClick={save}>Save</button>
+      </div>
+      {error && <p className="ed-error ui" role="alert">{error} <button type="button" onClick={() => setError("")}>×</button></p>}
+
+      <section className="ed-meta">
+        <div className="ed-cats ui" role="radiogroup" aria-label="Topic">
+          {cats.map((c) => (
+            <button key={c.id} type="button" role="radio" aria-checked={fields.category === c.id} style={{ ["--c" as string]: c.color }} onClick={() => setField("category", c.id)}>
+              <i /> {c.label}
+            </button>
+          ))}
+        </div>
+        <AutoText className="ed-title" value={fields.title} placeholder="Title" onChange={(e) => setField("title", e.target.value.replace(/\n/g, " "))} />
+        <AutoText className="ed-summary" value={fields.summary} placeholder="One line about the post. It shows on the list page and when the link is shared." onChange={(e) => setField("summary", e.target.value.replace(/\n/g, " "))} />
+        <div className="ed-row ui">
+          <label>Date <input type="date" value={fields.date} onChange={(e) => setField("date", e.target.value)} /></label>
+          <label className="grow">Tags <input value={fields.tags.join(", ")} placeholder="linux, docker, guitar" onChange={(e) => setField("tags", e.target.value.split(",").map((t) => t.trimStart()))} /></label>
+        </div>
+        <div className="ed-cover ui">
+          {fields.cover ? (
+            <>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={mediaPath(slug, fields.cover)} alt="" />
+              <input value={fields.coverAlt ?? ""} placeholder="What the cover shows (for screen readers)" onChange={(e) => setField("coverAlt", e.target.value)} />
+              <button type="button" onClick={() => setField("cover", undefined)}>Remove cover</button>
+            </>
+          ) : (
+            <button type="button" className="ed-add" onClick={() => coverInput.current?.click()} disabled={busy === "cover"}>
+              {busy === "cover" ? "Uploading…" : "+ Cover picture (optional)"}
+            </button>
+          )}
+          <input ref={coverInput} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) setCover(f); e.target.value = ""; }} />
+        </div>
+      </section>
+
+      <p className="ed-help ui">
+        Write in the middle. A blank line starts a new paragraph. Beside any paragraph, add a photo or video on the left or
+        right; between paragraphs, add one in the middle. Photos, GIFs, videos and audio files upload from your computer; YouTube
+        videos and Spotify songs, albums or playlists go in as a link. Drag anything to move it.
+        Markdown works: <code>## Heading</code>, <code>**bold**</code>, <code>*italic*</code>, <code>[link](https://…)</code>, <code>- list</code>, <code>&gt; quote</code>.
+      </p>
+
+      <div className="ed-canvas">
+        <Inserter onText={() => addBlockAfter(-1)} drop={dropProps(blocks[0].id, "center", "top")}
+          onFiles={(f) => addFiles(blocks[0].id, "center", f, "top")} onYouTube={(u) => addLink(blocks[0].id, "center", u)} busy={busy === "top"} />
+        {blocks.map((b, i) => (
+          <div key={b.id}>
+            <div className="ed-block">
+              {(["left", "right"] as const).map((side) => (
+                <div key={side} className={`ed-rail ${side}`} {...dropProps(b.id, side, `${b.id}-${side}`)}>
+                  {b.media.filter((m) => m.side === side).map((m) => (
+                    <MediaCard key={m.id} m={m} slug={slug} first={i === 0} last={i === blocks.length - 1}
+                      onChange={(p) => updateMedia(m.id, p)} onRemove={() => removeMedia(m.id)} onShift={(d) => shiftMedia(m.id, d)} />
+                  ))}
+                  <AddZone side={side} busy={busy === `${b.id}-${side}`}
+                    onFiles={(f) => addFiles(b.id, side, f, `${b.id}-${side}`)} onYouTube={(u) => addLink(b.id, side, u)} />
+                </div>
+              ))}
+              <div className="ed-text">
+                {b.media.filter((m) => m.side === "center" || m.side === "wide").map((m) => (
+                  <MediaCard key={m.id} m={m} slug={slug} first={i === 0} last={i === blocks.length - 1}
+                    onChange={(p) => updateMedia(m.id, p)} onRemove={() => removeMedia(m.id)} onShift={(d) => shiftMedia(m.id, d)} />
+                ))}
+                <AutoText
+                  data-block={b.id}
+                  value={b.text}
+                  placeholder={i === 0 ? "Start writing…" : "Write here…"}
+                  className={/^#{1,3} /.test(b.text) ? "heading" : /^\s*(<|```)/.test(b.text) ? "code" : ""}
+                  onChange={(e) => updateBlock(b.id, (x) => ({ ...x, text: e.target.value }))}
+                  onBlur={() => splitBlock(b.id)}
+                />
+                <button type="button" className="ed-del ui" title="Delete this paragraph" onClick={() => removeBlock(b.id)}>×</button>
+              </div>
+            </div>
+            <Inserter
+              onText={() => addBlockAfter(i)}
+              drop={i + 1 < blocks.length ? dropProps(blocks[i + 1].id, "center", `ins-${b.id}`) : undefined}
+              onFiles={(f) => {
+                if (i + 1 < blocks.length) addFiles(blocks[i + 1].id, "center", f, `ins-${b.id}`);
+                else { const nb = { id: newId(), text: "", media: [] }; setBlocks((bs) => [...bs, nb]); setTimeout(() => addFiles(nb.id, "center", f, `ins-${b.id}`), 0); }
+              }}
+              onYouTube={(u) => {
+                if (i + 1 < blocks.length) return addLink(blocks[i + 1].id, "center", u);
+                const m = linkMedia("center", u);
+                if (!m) return false;
+                setBlocks((bs) => [...bs, { id: newId(), text: "", media: [m] }]);
+                return true;
+              }}
+              busy={busy === `ins-${b.id}`}
+            />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* The dashed "+ Photo or video" spot in a margin. */
+function AddZone({ side, busy, onFiles, onYouTube }: { side: Side; busy: boolean; onFiles: (f: FileList) => void; onYouTube: (u: string) => boolean }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [yt, setYt] = useState(false);
+  const [url, setUrl] = useState("");
+  return (
+    <div className={`ed-zone ui ${side}`}>
+      {busy ? <span className="ed-busy">Uploading…</span> : yt ? (
+        <form onSubmit={(e) => { e.preventDefault(); if (onYouTube(url)) { setUrl(""); setYt(false); } }}>
+          <input autoFocus value={url} onChange={(e) => setUrl(e.target.value)} placeholder="YouTube or Spotify link" />
+          <button type="submit">Add</button>
+          <button type="button" onClick={() => setYt(false)}>×</button>
+        </form>
+      ) : (
+        <>
+          <button type="button" title="A photo, GIF, video or audio file" onClick={() => input.current?.click()}>+ Photo · video · audio</button>
+          <button type="button" title="A YouTube video or a Spotify song, album or playlist" onClick={() => setYt(true)}>+ YouTube · Spotify</button>
+        </>
+      )}
+      <input ref={input} type="file" accept={ACCEPT} multiple hidden onChange={(e) => { if (e.target.files?.length) onFiles(e.target.files); e.target.value = ""; }} />
+    </div>
+  );
+}
+
+/* The thin line between paragraphs: add a paragraph, or a photo/video in the middle. */
+function Inserter({ onText, onFiles, onYouTube, drop, busy }: {
+  onText: () => void; onFiles: (f: FileList) => void; onYouTube: (u: string) => boolean;
+  drop?: Record<string, (e: React.DragEvent) => void>; busy: boolean;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const [yt, setYt] = useState(false);
+  const [url, setUrl] = useState("");
+  return (
+    <div className="ed-ins ui" {...drop}>
+      {busy ? <span className="ed-busy">Uploading…</span> : yt ? (
+        <form onSubmit={(e) => { e.preventDefault(); if (onYouTube(url)) { setUrl(""); setYt(false); } }}>
+          <input autoFocus value={url} onChange={(e) => setUrl(e.target.value)} placeholder="YouTube or Spotify link" />
+          <button type="submit">Add</button>
+          <button type="button" onClick={() => setYt(false)}>×</button>
+        </form>
+      ) : (
+        <span className="ed-ins-btns">
+          <button type="button" onClick={onText}>+ Paragraph</button>
+          <button type="button" onClick={() => input.current?.click()}>+ Photo · video · audio here</button>
+          <button type="button" onClick={() => setYt(true)}>+ YouTube · Spotify here</button>
+        </span>
+      )}
+      <input ref={input} type="file" accept={ACCEPT} multiple hidden onChange={(e) => { if (e.target.files?.length) onFiles(e.target.files); e.target.value = ""; }} />
+    </div>
+  );
+}
+
+function MediaCard({ m, slug, first, last, onChange, onRemove, onShift }: {
+  m: Media; slug: string; first: boolean; last: boolean;
+  onChange: (p: Partial<Media>) => void; onRemove: () => void; onShift: (d: -1 | 1) => void;
+}) {
+  const src = mediaPath(slug, m.src);
+  const yt = m.kind === "youtube" ? youtubeId(m.src) : undefined;
+  return (
+    <figure
+      className={`ed-media side-${m.side}`}
+      draggable
+      onDragStart={(e) => { e.dataTransfer.setData("application/x-blog-media", m.id); e.dataTransfer.effectAllowed = "move"; }}
+    >
+      <div className="ed-media-tools ui">
+        <span className="ed-sides" role="group" aria-label="Where it sits">
+          {SIDES.map((s) => (
+            <button key={s.id} type="button" title={s.title} aria-pressed={m.side === s.id} onClick={() => onChange({ side: s.id })}>{s.label}</button>
+          ))}
+        </span>
+        <button type="button" title="Move to the paragraph above" disabled={first} onClick={() => onShift(-1)}>↑</button>
+        <button type="button" title="Move to the paragraph below" disabled={last} onClick={() => onShift(1)}>↓</button>
+        {m.kind === "video" && (
+          <button type="button" title="Loop: plays by itself without sound, like a GIF" aria-pressed={!!m.loop} onClick={() => onChange({ loop: !m.loop })}>⟳</button>
+        )}
+        <button type="button" className="danger" title="Remove" onClick={onRemove}>×</button>
+      </div>
+      {m.kind === "image" && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={src} alt="" draggable={false} />
+      )}
+      {m.kind === "video" && (m.loop ? <video src={src} autoPlay muted loop playsInline /> : <video src={src} controls playsInline preload="metadata" />)}
+      {m.kind === "youtube" && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={`https://i.ytimg.com/vi/${yt}/hqdefault.jpg`} alt="" draggable={false} />
+      )}
+      {m.kind === "audio" && (
+        <div className="ed-audio"><span aria-hidden="true">♪</span><audio src={src} controls preload="metadata" /></div>
+      )}
+      {m.kind === "spotify" && (() => {
+        const e = spotifyEmbed(m.src);
+        return e ? <iframe className="spotify" src={e.src} height={152} title="Spotify" loading="lazy" allow="encrypted-media" /> : null;
+      })()}
+      <input className="ed-caption" value={m.caption ?? ""} placeholder={m.kind === "audio" ? "Title of the recording" : "Caption (optional)"} onChange={(e) => onChange({ caption: e.target.value })} />
+    </figure>
+  );
+}

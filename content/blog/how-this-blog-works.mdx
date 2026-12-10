@@ -1,0 +1,50 @@
+---
+title: How this blog works
+date: 2026-12-10
+summary: A draft that only shows on localhost. Open it in the editor at /blog/write to see how photos and videos sit beside the text.
+category: tech
+tags:
+  - guide
+draft: true
+---
+This post is a sample. Open localhost:3000/blog/write, pick it, and everything you see here can be moved with the mouse: the text stays in the middle and the pictures hang in the margins beside the paragraph they belong to.
+
+<Media {...{"kind":"image","side":"left","src":"/paintings/taintward.jpg","caption":"A photo in the left margin."}} />
+
+Every paragraph has a left and a right margin. Point at a paragraph in the editor and a small "+ Photo or video" button shows up on each side. Pick a file (a photo, GIF, video or audio) or drop one from your desktop and it lands right there, next to that paragraph.
+
+Photos are shrunk and saved as WebP when you add them, so a 6 MB phone photo turns into a few hundred KB. Short clips go in as they are. Longer videos are better on YouTube: paste the link instead of a file.
+
+<Media {...{"kind":"video","side":"right","src":"/blog/_local/demo-clip.mp4","caption":"A short clip set to loop, so it plays by itself like a GIF.","loop":true}} />
+
+Each photo has a small toolbar. The four square buttons choose where it sits: left margin, middle at text width, middle and wide, or right margin. The arrows move it up or down to the paragraph above or below. You can also just drag it to any margin or to the line between two paragraphs.
+
+## Writing
+
+You write in the middle like in any text box. A blank line starts a new paragraph, and each paragraph gets its own margins. Two hashes and a space at the start of a line make a heading, like the one above.
+
+<Media {...{"kind":"image","side":"wide","src":"/paintings/hero.jpg","caption":"A wide photo between two paragraphs."}} />
+
+The editor saves by itself a second after you stop typing, and Ctrl+S saves right away. The switch at the top says whether the post is still a draft. Drafts only show on this laptop. When it says "Ready to publish", the post goes live the next time the site is pushed to GitHub.
+
+<Media {...{"kind":"image","side":"right","src":"/paintings/resumez.jpg","caption":"Right margin."}} />
+
+<Media {...{"kind":"image","side":"left","src":"/paintings/isowatch.jpg","caption":"Left margin, beside the same paragraph."}} />
+
+A paragraph can have photos on both sides at once. On a tablet the photos move inside the text and the words wrap around them, and on a phone they sit full width between paragraphs, so nothing is lost on a small screen.
+
+<Media {...{"kind":"youtube","side":"center","src":"https://www.youtube.com/watch?v=aqz-KE-bpKQ","caption":"A YouTube video in the middle. It loads only after you press play."}} />
+
+## Sound
+
+Audio files (MP3, M4A, WAV and others) upload the same way as photos, and the caption becomes the title of the recording.
+
+<Media {...{"kind":"audio","side":"right","src":"/blog/_local/demo-audio.mp3","caption":"A test chord, in the right margin"}} />
+
+Spotify songs, albums, playlists and artists go in as a link: copy the share link in Spotify and paste it into the "YouTube · Spotify" box.
+
+<Media {...{"kind":"spotify","side":"center","src":"https://open.spotify.com/artist/0k17h0D3J5VfsdmQ1iZtE9","caption":"A Spotify embed from a share link."}} />
+
+Click any photo on this page and it opens large in the middle, with the page blurred behind it.
+
+That is all there is to it. Delete this sample from the post list when you no longer need it.

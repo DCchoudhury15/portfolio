@@ -1,18 +1,23 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 
+// "/#about" rather than "#about", so the links also work from the blog pages.
 const LINKS = [
-  { href: "#about", label: "About" },
-  { href: "#work", label: "Work" },
-  { href: "#experience", label: "Experience" },
-  { href: "#rig", label: "Skills" },
-  { href: "#contact", label: "Contact" },
+  { href: "/#about", label: "About" },
+  { href: "/#work", label: "Work" },
+  { href: "/#experience", label: "Experience" },
+  { href: "/#rig", label: "Skills" },
+  { href: "/blog", label: "Writing" },
+  { href: "/#contact", label: "Contact" },
 ];
 
 export default function Nav() {
   const [solid, setSolid] = useState(false);
   const [open, setOpen] = useState(false);
+  const onBlog = usePathname().startsWith("/blog");
 
   useEffect(() => {
     const onScroll = () => setSolid(window.scrollY > 40);
@@ -32,7 +37,7 @@ export default function Nav() {
   return (
     <nav className={`nav${solid || open ? " solid" : ""}${open ? " open" : ""}`} aria-label="Main">
       <div className="wrap">
-        <a className="mono" href="#top" onClick={() => setOpen(false)}>D<span>·</span>C</a>
+        <Link className="mono" href="/#top" onClick={() => setOpen(false)}>D<span>·</span>C</Link>
         <button
           className="menu-btn"
           type="button"
@@ -44,7 +49,15 @@ export default function Nav() {
         </button>
         <ul id="site-menu">
           {LINKS.map((l) => (
-            <li key={l.href}><a href={l.href} onClick={() => setOpen(false)}>{l.label}</a></li>
+            <li key={l.href}>
+              <Link
+                href={l.href}
+                aria-current={onBlog && l.href === "/blog" ? "page" : undefined}
+                onClick={() => setOpen(false)}
+              >
+                {l.label}
+              </Link>
+            </li>
           ))}
         </ul>
       </div>

@@ -311,3 +311,193 @@ main { overflow-x: clip; }
 }
 /* Large screens: let the page use more of the width. */
 @media (min-width: 1800px) { :root { --content: 1352px; } }
+
+/* ---------- Blog ----------
+   Each post has a category colour in --c (tech amber, music rose, life sage). The sky stays
+   behind the blog but dimmed, and there is no tree, so the text uses the full width. */
+.sky-dim { position: fixed; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(ellipse at 50% 30%, rgba(11,10,13,.55), rgba(11,10,13,.78)); }
+main.blog { padding-top: 120px; min-height: 70vh; }
+@media (min-width: 1100px) { main.blog .wrap { padding-right: var(--side); } }
+@media (max-width: 1099px) { main.blog .wrap { padding-right: 24px; } }
+.nav ul a[aria-current="page"] { color: var(--gold); }
+
+.blog-head { max-width: 900px; margin-bottom: 48px; }
+.blog-head h1 { margin: 0 0 18px; font: 400 clamp(46px, 7vw, 96px)/.95 var(--display); letter-spacing: -.015em; text-wrap: balance; }
+.blog-head h1 em { font-family: var(--body); font-style: italic; color: var(--gold); }
+.blog-head p { margin: 0; color: var(--muted); max-width: 36em; }
+.blog-empty { color: var(--muted); font-style: italic; }
+.back { display: inline-block; margin-bottom: 28px; font-size: 14px; color: var(--muted); text-decoration: none; }
+.back:hover { color: var(--gold); }
+
+.chips { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 40px; }
+.chips button { --c: var(--gold); appearance: none; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 999px; border: 1px solid var(--line); background: rgba(11,10,13,.55); color: var(--text); font: 600 14px/1 var(--ui); transition: border-color .2s, background .2s, transform .2s; }
+.chips button i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); box-shadow: 0 0 10px var(--c); }
+.chips button small { color: var(--muted); font-weight: 500; }
+.chips button:hover { border-color: var(--c); transform: translateY(-1px); }
+.chips button[aria-pressed="true"] { border-color: var(--c); background: color-mix(in srgb, var(--c) 16%, rgba(11,10,13,.7)); }
+
+.post-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 13.5px; color: var(--muted); }
+.chip { display: inline-block; padding: 4px 10px; border-radius: 999px; font: 600 12px/1.2 var(--ui); letter-spacing: .04em; text-transform: uppercase; text-decoration: none; color: var(--c, var(--gold)); background: color-mix(in srgb, var(--c, var(--gold)) 14%, transparent); border: 1px solid color-mix(in srgb, var(--c, var(--gold)) 40%, transparent); }
+.chip.draft { --c: #9a919f; }
+
+/* Cards: the newest post is a wide card when there are enough posts, the rest sit two across. */
+.post-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
+.post-card > a { display: grid; height: 100%; text-decoration: none; border-radius: 18px; overflow: hidden; border: 1px solid var(--line); background: rgba(19,17,24,.72); backdrop-filter: blur(6px); transition: border-color .25s, transform .25s, box-shadow .25s; }
+.post-card > a:hover { border-color: color-mix(in srgb, var(--c) 60%, transparent); transform: translateY(-3px); box-shadow: 0 18px 50px -20px color-mix(in srgb, var(--c) 45%, transparent); }
+.card-art { position: relative; aspect-ratio: 16 / 9; overflow: hidden; display: grid; place-items: center;
+  background: radial-gradient(circle at 30% 20%, color-mix(in srgb, var(--c) 45%, transparent), transparent 60%), radial-gradient(circle at 80% 90%, color-mix(in srgb, var(--c) 25%, transparent), transparent 55%), #121018; }
+.card-art img { object-fit: cover; filter: brightness(.82) saturate(.95); transition: filter .4s, transform .6s; }
+.post-card > a:hover .card-art img { filter: brightness(1) saturate(1.05); transform: scale(1.03); }
+.card-art .glyph { font: 400 clamp(56px, 8vw, 96px)/1 var(--display); color: color-mix(in srgb, var(--c) 80%, white); opacity: .85; text-shadow: 0 0 40px var(--c); transition: transform .4s; }
+.post-card > a:hover .glyph { transform: scale(1.08) rotate(-4deg); }
+.card-text { padding: 22px 24px 26px; display: grid; gap: 10px; align-content: start; }
+.card-text h2 { margin: 4px 0 0; font: 400 clamp(26px, 2.6vw, 34px)/1.08 var(--display); letter-spacing: -.01em; text-wrap: balance; }
+.post-card > a:hover h2 { color: color-mix(in srgb, var(--c) 55%, var(--text)); }
+.card-text p { margin: 0; color: var(--muted); font-size: 17px; line-height: 1.55; }
+.post-card.featured { grid-column: 1 / -1; }
+.post-card.featured > a { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+.post-card.featured .card-art { aspect-ratio: auto; min-height: 340px; }
+.post-card.featured .card-text { padding: 36px; align-content: center; }
+.post-card.featured h2 { font-size: clamp(32px, 3.6vw, 48px); }
+
+/* A post: one readable column; pictures marked wide reach past it. */
+.reading-bar { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 70; background: var(--c); transform-origin: 0 50%; transform: scaleX(var(--p, 0)); box-shadow: 0 0 12px var(--c); }
+/* The text column sits in the middle; photos placed "left" or "right" in the editor hang in the
+   margins beside their paragraph on wide screens, sit inside the text with words around them on
+   tablets, and go full width on phones. */
+.post { --col: 660px; --gap: 44px; --rail: clamp(180px, calc((100vw - var(--col) - 2 * var(--gap) - 96px) / 2), 300px); max-width: var(--col); margin-inline: auto; }
+.post-head { margin-bottom: 36px; }
+.post-head h1 { margin: 18px 0 16px; font: 400 clamp(40px, 6vw, 72px)/1 var(--display); letter-spacing: -.015em; text-wrap: balance; }
+.post-lede { margin: 0; font-size: 23px; line-height: 1.5; font-style: italic; color: color-mix(in srgb, var(--text) 78%, var(--muted)); }
+.post-cover, .post-media.wide { width: min(1100px, calc(100vw - 48px)); position: relative; left: 50%; transform: translateX(-50%); }
+.post-cover { margin: 0 0 48px; }
+.post-cover img { width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 16px; display: block; }
+
+.post-body { font-size: 20.5px; line-height: 1.72; }
+.post-body > * { margin-block: 0; }
+.post-body > * + * { margin-top: 1.1em; }
+/* flow-root keeps the big first letter inside its own paragraph, even when that paragraph is one line. */
+.post-body > p:first-of-type { display: flow-root; }
+.post-body > p:first-of-type::first-letter { float: left; font: 400 4.1em/.8 var(--display); padding: .08em .1em 0 0; color: var(--c); }
+.post-body h2, .post-body h3 { font-family: var(--display); font-weight: 400; letter-spacing: -.01em; line-height: 1.1; scroll-margin-top: 90px; }
+.post-body h2 { font-size: 38px; margin: 1.8em 0 .2em; }
+.post-body h3 { font-size: 28px; margin: 1.5em 0 .1em; }
+.post-body a { color: color-mix(in srgb, var(--c) 70%, var(--text)); text-decoration-color: color-mix(in srgb, var(--c) 50%, transparent); text-underline-offset: 3px; }
+.post-body a:hover { color: var(--c); }
+.post-body ul, .post-body ol { padding-left: 1.3em; }
+.post-body li + li { margin-top: .35em; }
+.post-body li::marker { color: var(--c); }
+.post-body blockquote { margin-inline: 0; padding: 4px 0 4px 24px; border-left: 3px solid var(--c); font-style: italic; color: color-mix(in srgb, var(--text) 80%, var(--muted)); }
+.post-body hr { border: 0; height: 1px; background: var(--fade-line); margin-block: 2.4em; }
+.post-body table { width: 100%; border-collapse: collapse; font: 15px/1.5 var(--ui); }
+.post-body th, .post-body td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.post-body :not(pre) > code { font: .84em/1 ui-monospace, "JetBrains Mono", Menlo, monospace; padding: .15em .4em; border-radius: 6px; background: rgba(236,228,214,.08); }
+.post-body figure[data-rehype-pretty-code-figure] { margin: 1.6em 0; }
+.post-body pre { margin: 0; padding: 18px 0; overflow-x: auto; border-radius: 14px; border: 1px solid var(--line); background: rgba(8,7,10,.85); font: 14.5px/1.65 ui-monospace, "JetBrains Mono", Menlo, monospace; }
+.post-body pre code { display: grid; }
+.post-body pre [data-line] { padding: 0 22px; }
+.post-body pre [data-highlighted-line] { background: color-mix(in srgb, var(--c) 14%, transparent); border-left: 2px solid var(--c); }
+.post-body figcaption[data-rehype-pretty-code-title] { font: 600 13px/1 var(--ui); color: var(--muted); padding: 0 0 8px 4px; }
+
+.post-media { margin: 2em 0; }
+.post-media.side-wide { width: min(1100px, calc(100vw - 48px)); position: relative; left: 50%; transform: translateX(-50%); }
+.post-media.side-left, .post-media.side-right { margin-top: .35em; margin-bottom: 1.2em; }
+.side-left figcaption, .side-right figcaption { font-size: 15px; text-align: left; }
+@media (min-width: 1200px) {
+  .post-body .side-left { float: left; clear: left; width: var(--rail); margin-left: calc(-1 * (var(--rail) + var(--gap))); }
+  .post-body .side-right { float: right; clear: right; width: var(--rail); margin-right: calc(-1 * (var(--rail) + var(--gap))); }
+}
+@media (min-width: 700px) and (max-width: 1199px) {
+  .post-body .side-left { float: left; clear: left; width: 44%; margin-right: 1.4em; }
+  .post-body .side-right { float: right; clear: right; width: 44%; margin-left: 1.4em; }
+  /* Photos on both sides of one paragraph would squeeze the words into a sliver, so they stack. */
+  .post-body .side-left, .post-body .side-right { clear: both; }
+  .post-body h2, .post-body h3, .post-body .side-center, .post-body .side-wide { clear: both; }
+}
+.post-end { clear: both; }
+.post-media img, .post-media video { display: block; width: 100%; height: auto; border-radius: 14px; background: #121018; }
+.post-media figcaption { margin-top: 10px; text-align: center; font: italic 400 16px/1.45 var(--body); color: var(--muted); }
+.gallery-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; }
+.gallery-grid .post-media { margin: 0; }
+.gallery-grid img { aspect-ratio: 4 / 3; object-fit: cover; }
+.spotify { width: 100%; border: 0; border-radius: 14px; display: block; }
+.yt { position: relative; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: #000; }
+.yt iframe, .yt button { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.yt button { padding: 0; cursor: pointer; background: none; }
+.yt button img { width: 100%; height: 100%; object-fit: cover; border-radius: 0; filter: brightness(.8); transition: filter .3s; }
+.yt button:hover img { filter: brightness(1); }
+.yt-play { position: absolute; left: 50%; top: 50%; width: 76px; height: 76px; margin: -38px 0 0 -38px; border-radius: 50%; background: rgba(11,10,13,.75); border: 1px solid rgba(236,228,214,.4); transition: transform .25s, background .25s; }
+.yt-play::after { content: ""; position: absolute; left: 30px; top: 24px; width: 22px; height: 26px; background: var(--text); clip-path: polygon(0 0, 100% 50%, 0 100%); }
+.yt button:hover .yt-play { transform: scale(1.08); background: var(--c, var(--gold)); }
+.post-note { margin: 1.8em 0; padding: 18px 22px; border-radius: 14px; background: color-mix(in srgb, var(--c) 9%, rgba(19,17,24,.8)); border: 1px solid color-mix(in srgb, var(--c) 35%, transparent); font-size: 18px; }
+.post-note b { display: block; margin-bottom: 4px; font: 600 13px/1.3 var(--ui); letter-spacing: .05em; text-transform: uppercase; color: var(--c); }
+.post-note > :last-child { margin-bottom: 0; }
+
+.post-end { margin-top: 64px; padding-top: 28px; border-top: 1px solid var(--line); display: grid; gap: 32px; }
+.tags { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.tags a { display: inline-block; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); text-decoration: none; font-size: 14px; color: var(--muted); }
+.tags a:hover { color: var(--c); border-color: var(--c); }
+.post-nav { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.post-nav a { display: grid; gap: 6px; padding: 18px 20px; border-radius: 14px; border: 1px solid var(--line); text-decoration: none; font: 400 22px/1.15 var(--display); background: rgba(19,17,24,.6); }
+.post-nav a:hover { border-color: var(--gold); }
+.post-nav small { font: 600 12px/1 var(--ui); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.post-nav .newer { text-align: right; }
+.blog-foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 28px; padding-block: 72px 8px; font-size: 14px; }
+.blog-foot a { color: var(--muted); text-decoration: none; }
+.blog-foot a:hover { color: var(--gold); }
+
+@media (max-width: 900px) {
+  .post-grid { grid-template-columns: minmax(0, 1fr); }
+  .post-card.featured > a { grid-template-columns: minmax(0, 1fr); }
+  .post-card.featured .card-art { min-height: 0; aspect-ratio: 16 / 9; }
+  .post-card.featured .card-text { padding: 22px 24px 26px; }
+  main.blog { padding-top: 96px; }
+}
+@media (max-width: 600px) {
+  .post-body { font: 18px/1.7 var(--body); }
+  .post-lede { font-size: 19px; }
+  .post-cover, .post-media.wide, .post-media.side-wide { width: calc(100vw - 32px); }
+  .post-nav { grid-template-columns: minmax(0, 1fr); }
+  .post-nav .newer { text-align: left; }
+  .card-text p { font-family: var(--ui); font-size: 15.5px; }
+}
+@media (prefers-reduced-motion: reduce) { .post-card > a, .card-art img, .glyph { transition: none; } }
+
+/* Editing shortcuts, shown only on localhost. */
+.post-top { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+.post-top .back { margin-bottom: 28px; }
+.dev-edit { display: inline-block; padding: 7px 14px; border-radius: 999px; border: 1px dashed var(--gold); color: var(--gold); text-decoration: none; font: 600 13px/1 var(--ui); background: rgba(11,10,13,.5); }
+.dev-edit:hover { background: var(--gold); color: var(--gold-ink); }
+.blog-head .dev-edit { float: right; margin-top: -4px; }
+
+/* Audio file in a post. */
+.audio-box { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--c, var(--gold)) 35%, var(--line)); background: radial-gradient(circle at 0% 50%, color-mix(in srgb, var(--c, var(--gold)) 18%, transparent), transparent 60%), rgba(19,17,24,.8); }
+.audio-box > div { display: grid; gap: 6px; flex: 1; min-width: 0; }
+.audio-box audio { width: 100%; height: 40px; color-scheme: dark; }
+.audio-card .audio-box figcaption { margin: 0; text-align: left; font: italic 400 17px/1.3 var(--body); color: var(--text); }
+.audio-icon { flex: none; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; font-size: 22px; color: var(--gold-ink); background: var(--c, var(--gold)); box-shadow: 0 0 22px color-mix(in srgb, var(--c, var(--gold)) 55%, transparent); }
+.side-left .audio-box, .side-right .audio-box { flex-direction: column; align-items: stretch; }
+.side-left .audio-icon, .side-right .audio-icon { display: none; }
+
+/* Photo viewer: the photo grows into the middle and the page behind blurs. */
+.post-body figure img:not(.yt img), .post-cover img { cursor: zoom-in; }
+.lightbox { position: fixed; inset: 0; z-index: 100; cursor: zoom-out; background: rgba(8,7,10,.62); backdrop-filter: blur(26px) saturate(.8); animation: lb-in .3s ease both; }
+.lightbox.out { animation: lb-out .3s ease both; }
+@keyframes lb-in { from { background: rgba(8,7,10,0); backdrop-filter: blur(0px) saturate(1); } }
+@keyframes lb-out { to { background: rgba(8,7,10,0); backdrop-filter: blur(0px) saturate(1); } }
+.lightbox-img { position: fixed; object-fit: contain; border-radius: 10px; transform-origin: 0 0; transition: transform .32s cubic-bezier(.2,.8,.2,1); box-shadow: 0 30px 90px -20px rgba(0,0,0,.8); }
+.lightbox.open .lightbox-img { animation: lb-fade .25s ease; }
+@keyframes lb-fade { from { opacity: .4; } }
+.lightbox.in .lightbox-img { animation: none; }
+.lightbox-cap { position: fixed; left: 50%; transform: translateX(-50%); width: min(640px, 90vw); margin: 0; text-align: center; font: italic 400 17px/1.45 var(--body); color: var(--text); text-shadow: 0 1px 8px rgba(0,0,0,.8); animation: lb-in-cap .4s .15s ease both; }
+@keyframes lb-in-cap { from { opacity: 0; } }
+.lightbox.out .lightbox-cap, .lightbox.out button, .lightbox.out .lightbox-count { opacity: 0; transition: opacity .15s; }
+.lightbox-close { position: fixed; top: calc(14px + env(safe-area-inset-top, 0px)); right: 16px; width: 44px; height: 44px; border-radius: 50%; border: 1px solid rgba(236,228,214,.3); background: rgba(11,10,13,.6); color: var(--text); font-size: 24px; line-height: 1; cursor: pointer; }
+.lightbox-nav { position: fixed; top: 50%; width: 48px; height: 48px; margin-top: -24px; border-radius: 50%; border: 1px solid rgba(236,228,214,.3); background: rgba(11,10,13,.6); color: var(--text); font-size: 30px; line-height: 1; cursor: pointer; }
+.lightbox-nav.prev { left: 16px; }
+.lightbox-nav.next { right: 16px; }
+.lightbox-close:hover, .lightbox-nav:hover { border-color: var(--gold); color: var(--gold); }
+.lightbox-count { position: fixed; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); font-size: 13px; color: var(--muted); }
+:root.lightbox-open, :root.lightbox-open body { overflow: hidden; }
+@media (max-width: 700px) { .lightbox-nav { display: none; } }
+@media (prefers-reduced-motion: reduce) { .lightbox, .lightbox-img, .lightbox-cap { animation: none !important; transition: none !important; } }
