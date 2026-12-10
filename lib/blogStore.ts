@@ -1,0 +1,243 @@
+import "server-only";
+import fs from "node:fs/promises";
+import path from "node:path";
+import matter from "gray-matter";
+import { POSTS_DIR, RESERVED, SLUG } from "@/lib/blog";
+import { githubApi, storeMode } from "@/lib/blogAuth";
+import { serializeBody, type Block, type PostFields } from "@/lib/postFormat";
+
+/* Where the editor reads and saves posts.
+
+   localStore:  this laptop. Posts are files in content/blog/, media in public/blog/<slug>/.
+   githubStore: the live site. Vercel cannot keep files, so posts and media are read from and
+                committed to the GitHub repo; Vercel then rebuilds the site with them.
+                A picture is uploaded as a git "blob" first (that changes nothing yet), and Save
+                makes one commit holding the post and all its new files. */
+
+export type PostRow = { slug: string; title: string; date: string; draft: boolean; category: string };
+export type StagedMedia = { path: string; sha: string };
+
+export interface BlogStore {
+  list(): Promise<PostRow[]>;
+  read(slug: string): Promise<{ fields: PostFields; body: string } | undefined>;
+  exists(slug: string): Promise<boolean>;
+  save(slug: string, fields: PostFields, blocks: Block[], media: StagedMedia[]): Promise<void>;
+  remove(slug: string): Promise<void>;
+  /** Stores one media file and returns how a post refers to it (./name). */
+  putMedia(slug: string, base: string, ext: string, bytes: Buffer): Promise<{ src: string; staged?: StagedMedia }>;
+}
+
+export function checkSlug(slug: unknown): string {
+  if (typeof slug !== "string" || !SLUG.test(slug) || RESERVED.has(slug)) throw new Error("bad post name");
+  return slug;
+}
+
+const day = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : v ? String(v) : "");
+
+/** The editor's fields from a post file's header block. */
+export function fieldsFrom(data: Record<string, unknown>): PostFields {
+  return {
+    title: String(data.title ?? ""),
+    date: day(data.date),
+    updated: data.updated ? day(data.updated) : undefined,
+    summary: String(data.summary ?? ""),
+    category: String(data.category ?? "tech"),
+    tags: Array.isArray(data.tags) ? data.tags.map(String) : [],
+    cover: data.cover ? String(data.cover) : undefined,
+    coverAlt: data.coverAlt ? String(data.coverAlt) : undefined,
+    draft: data.draft === true,
+  };
+}
+
+export function today() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** The whole .mdx file for a post. */
+export function postText(f: PostFields, blocks: Block[]): string {
+  const head: Record<string, unknown> = {
+    title: f.title.trim() || "Untitled",
+    date: f.date || today(),
+    summary: f.summary.trim(),
+    category: f.category,
+    tags: f.tags.map((t) => t.trim()).filter(Boolean),
+    draft: !!f.draft,
+  };
+  if (f.updated) head.updated = f.updated;
+  if (f.cover) head.cover = f.cover;
+  if (f.coverAlt) head.coverAlt = f.coverAlt;
+  return matter.stringify(serializeBody(blocks), head);
+}
+
+const row = (slug: string, raw: string): PostRow => {
+  const f = fieldsFrom(matter(raw).data);
+  return { slug, title: f.title, date: f.date, draft: f.draft, category: f.category };
+};
+
+/* ---------- this laptop ---------- */
+
+const PUBLIC_BLOG = path.join(process.cwd(), "public", "blog");
+const postFile = (slug: string) => path.join(POSTS_DIR, `${slug}.mdx`);
+const exists = (p: string) => fs.access(p).then(() => true, () => false);
+
+const localStore: BlogStore = {
+  async list() {
+    const names = (await fs.readdir(POSTS_DIR).catch(() => [] as string[])).filter((n) => n.endsWith(".mdx"));
+    const rows = await Promise.all(names.map(async (n) => row(n.slice(0, -4), await fs.readFile(path.join(POSTS_DIR, n), "utf8"))));
+    return rows.sort((a, b) => b.date.localeCompare(a.date));
+  },
+  async read(slug) {
+    const raw = await fs.readFile(postFile(slug), "utf8").catch(() => undefined);
+    if (raw === undefined) return undefined;
+    const { data, content } = matter(raw);
+    return { fields: fieldsFrom(data), body: content };
+  },
+  exists: (slug) => exists(postFile(slug)),
+  async save(slug, fields, blocks) {
+    await fs.mkdir(POSTS_DIR, { recursive: true });
+    // Write to a temp file and rename, so a crash never leaves half a post.
+    const tmp = `${postFile(slug)}.tmp`;
+    await fs.writeFile(tmp, postText(fields, blocks), "utf8");
+    await fs.rename(tmp, postFile(slug));
+  },
+  async remove(slug) {
+    // Moved into content/blog/.trash/ rather than deleted, so a mistake can be undone.
+    const trash = path.join(POSTS_DIR, ".trash");
+    const stamp = Date.now();
+    await fs.mkdir(trash, { recursive: true });
+    await fs.rename(postFile(slug), path.join(trash, `${slug}-${stamp}.mdx`));
+    // Its pictures and clips go with it.
+    const media = path.join(PUBLIC_BLOG, slug);
+    if (await exists(media)) await fs.rename(media, path.join(trash, `${slug}-${stamp}-media`));
+  },
+  async putMedia(slug, base, ext, bytes) {
+    const dir = path.join(PUBLIC_BLOG, slug);
+    await fs.mkdir(dir, { recursive: true });
+    let name = `${base}${ext}`;
+    for (let i = 2; await exists(path.join(dir, name)); i++) name = `${base}-${i}${ext}`;
+    await fs.writeFile(path.join(dir, name), bytes);
+    return { src: `./${name}` };
+  },
+};
+
+/* ---------- GitHub (live site) ---------- */
+
+const repo = () => process.env.BLOG_REPO || "DCchoudhury15/portfolio";
+const branch = () => process.env.BLOG_BRANCH || "main";
+
+async function gh<T>(route: string, init: RequestInit = {}): Promise<T> {
+  const r = await fetch(`${githubApi()}/repos/${repo()}${route}`, {
+    ...init,
+    cache: "no-store",
+    headers: {
+      Accept: "application/vnd.github+json",
+      Authorization: `Bearer ${process.env.BLOG_GITHUB_TOKEN}`,
+      "X-GitHub-Api-Version": "2022-11-28",
+      ...(init.body ? { "Content-Type": "application/json" } : {}),
+    },
+  });
+  if (!r.ok) {
+    const e = new Error(`GitHub said ${r.status} for ${route.split("?")[0]}`) as Error & { status: number };
+    e.status = r.status;
+    throw e;
+  }
+  return (r.status === 204 ? undefined : await r.json()) as T;
+}
+const notFound = (e: unknown) => (e as { status?: number }).status === 404;
+
+async function ghRead(p: string): Promise<string | undefined> {
+  try {
+    const f = await gh<{ content: string; encoding: string }>(`/contents/${p}?ref=${branch()}`);
+    return Buffer.from(f.content, "base64").toString("utf8");
+  } catch (e) {
+    if (notFound(e)) return undefined;
+    throw e;
+  }
+}
+
+type TreeEntry = { path: string; mode: "100644"; type: "blob"; sha?: string | null; content?: string };
+
+/** One commit on the branch with these changes. Retries if the branch moved in the meantime. */
+async function commit(entries: TreeEntry[], message: string) {
+  for (let attempt = 0; ; attempt++) {
+    const ref = await gh<{ object: { sha: string } }>(`/git/ref/heads/${branch()}`);
+    const head = await gh<{ tree: { sha: string } }>(`/git/commits/${ref.object.sha}`);
+    const tree = await gh<{ sha: string }>(`/git/trees`, { method: "POST", body: JSON.stringify({ base_tree: head.tree.sha, tree: entries }) });
+    const c = await gh<{ sha: string }>(`/git/commits`, { method: "POST", body: JSON.stringify({ message, tree: tree.sha, parents: [ref.object.sha] }) });
+    try {
+      await gh(`/git/refs/heads/${branch()}`, { method: "PATCH", body: JSON.stringify({ sha: c.sha, force: false }) });
+      return;
+    } catch (e) {
+      // 422: someone else pushed first (for example from the laptop). Build on top of that and try again.
+      if ((e as { status?: number }).status !== 422 || attempt >= 3) throw e;
+    }
+  }
+}
+
+const githubStore: BlogStore = {
+  async list() {
+    let items: { name: string; type: string }[] = [];
+    try {
+      items = await gh(`/contents/content/blog?ref=${branch()}`);
+    } catch (e) {
+      if (!notFound(e)) throw e;
+    }
+    const posts = items.filter((i) => i.type === "file" && i.name.endsWith(".mdx"));
+    const rows = await Promise.all(posts.map(async (i) => {
+      const raw = await ghRead(`content/blog/${i.name}`);
+      return raw === undefined ? undefined : row(i.name.slice(0, -4), raw);
+    }));
+    return rows.filter((r): r is PostRow => !!r).sort((a, b) => b.date.localeCompare(a.date));
+  },
+  async read(slug) {
+    const raw = await ghRead(`content/blog/${slug}.mdx`);
+    if (raw === undefined) return undefined;
+    const { data, content } = matter(raw);
+    return { fields: fieldsFrom(data), body: content };
+  },
+  async exists(slug) {
+    return (await ghRead(`content/blog/${slug}.mdx`)) !== undefined;
+  },
+  async save(slug, fields, blocks, media) {
+    const own = `public/blog/${slug}/`;
+    for (const m of media) {
+      if (!m.path.startsWith(own) || m.path.includes("..") || !/^[0-9a-f]{40}$/.test(m.sha)) throw new Error("bad media entry");
+    }
+    const title = fields.title.trim() || slug;
+    await commit(
+      [
+        { path: `content/blog/${slug}.mdx`, mode: "100644", type: "blob", content: postText(fields, blocks) },
+        ...media.map((m) => ({ path: m.path, mode: "100644" as const, type: "blob" as const, sha: m.sha })),
+      ],
+      fields.draft ? `Blog: save draft "${title}"` : `Blog: publish "${title}"`,
+    );
+  },
+  async remove(slug) {
+    // Git keeps the history, so a deleted post can still be brought back. Its media go with it.
+    let media: { name: string; type: string }[] = [];
+    try {
+      media = await gh(`/contents/public/blog/${slug}?ref=${branch()}`);
+    } catch (e) {
+      if (!notFound(e)) throw e;
+    }
+    await commit(
+      [
+        { path: `content/blog/${slug}.mdx`, mode: "100644", type: "blob", sha: null },
+        ...media.filter((m) => m.type === "file").map((m) => ({ path: `public/blog/${slug}/${m.name}`, mode: "100644" as const, type: "blob" as const, sha: null })),
+      ],
+      `Blog: delete "${slug}"`,
+    );
+  },
+  async putMedia(slug, base, ext, bytes) {
+    // A short random ending keeps names unique without asking GitHub what is already there.
+    const name = `${base}-${Math.random().toString(36).slice(2, 7)}${ext}`;
+    const blob = await gh<{ sha: string }>(`/git/blobs`, { method: "POST", body: JSON.stringify({ content: bytes.toString("base64"), encoding: "base64" }) });
+    return { src: `./${name}`, staged: { path: `public/blog/${slug}/${name}`, sha: blob.sha } };
+  },
+};
+
+export function getStore(): BlogStore | undefined {
+  const mode = storeMode();
+  return mode === "local" ? localStore : mode === "github" ? githubStore : undefined;
+}

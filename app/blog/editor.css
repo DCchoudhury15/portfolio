@@ -128,3 +128,9 @@
 .ed-audio span { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--c); color: var(--gold-ink); }
 .ed-audio audio { flex: 1; min-width: 0; height: 36px; color-scheme: dark; }
 .ed-media .spotify { width: 100%; border: 0; border-radius: 10px; display: block; }
+
+.ed-note { max-width: var(--col); margin: -12px auto 20px; padding: 10px 14px; border-radius: 10px; background: rgba(134,189,143,.12); border: 1px solid rgba(134,189,143,.4); color: #bfe3c5; font-size: 14px; }
+.ed-note button { float: right; background: none; border: 0; color: inherit; cursor: pointer; font-size: 16px; }
+.ed-missing { display: grid; place-items: center; min-height: 120px; padding: 12px; border-radius: 8px; border: 1px dashed rgba(236,228,214,.25); color: var(--muted); font-size: 12.5px; text-align: center; }
+.ed-signin .ed-btn { margin-top: 22px; }
+.blog-head form { margin-top: 16px; }

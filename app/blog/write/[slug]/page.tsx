@@ -1,42 +1,30 @@
-import fs from "node:fs";
-import path from "node:path";
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
-import matter from "gray-matter";
+import { notFound, redirect } from "next/navigation";
 import Editor from "@/components/blog/editor/Editor";
-import { POSTS_DIR, RESERVED, SLUG } from "@/lib/blog";
+import { canEdit, storeMode } from "@/lib/blogAuth";
+import { checkSlug, getStore } from "@/lib/blogStore";
 import { categoryList } from "@/lib/blogCards";
-import { parseBody, type PostFields } from "@/lib/postFormat";
+import { parseBody } from "@/lib/postFormat";
 import "../../editor.css";
 
 export const metadata: Metadata = { title: "Editing · Blog editor", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
 
-const day = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : v ? String(v) : "");
-
 export default async function EditPage({ params }: { params: Promise<{ slug: string }> }) {
-  if (process.env.NODE_ENV !== "development") notFound();
-  const { slug } = await params;
-  if (!SLUG.test(slug) || RESERVED.has(slug)) notFound();
-  const file = path.join(POSTS_DIR, `${slug}.mdx`);
-  if (!fs.existsSync(file)) notFound();
-
-  const { data, content } = matter(fs.readFileSync(file, "utf8"));
-  const fields: PostFields = {
-    title: String(data.title ?? ""),
-    date: day(data.date),
-    updated: data.updated ? day(data.updated) : undefined,
-    summary: String(data.summary ?? ""),
-    category: String(data.category ?? "tech"),
-    tags: Array.isArray(data.tags) ? data.tags.map(String) : [],
-    cover: data.cover ? String(data.cover) : undefined,
-    coverAlt: data.coverAlt ? String(data.coverAlt) : undefined,
-    draft: data.draft === true,
-  };
-
+  const mode = storeMode();
+  if (mode === "off") notFound();
+  if (!(await canEdit())) redirect("/blog/write");
+  let slug: string;
+  try {
+    slug = checkSlug((await params).slug);
+  } catch {
+    notFound();
+  }
+  const post = await getStore()!.read(slug);
+  if (!post) notFound();
   return (
     <div className="wrap">
-      <Editor slug={slug} initialFields={fields} initialBlocks={parseBody(content)} cats={categoryList} />
+      <Editor slug={slug} initialFields={post.fields} initialBlocks={parseBody(post.body)} cats={categoryList} live={mode === "github"} />
     </div>
   );
 }

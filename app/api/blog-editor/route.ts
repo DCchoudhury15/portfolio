@@ -1,16 +1,19 @@
-import fs from "node:fs/promises";
 import path from "node:path";
-import matter from "gray-matter";
-import { POSTS_DIR, RESERVED, SLUG } from "@/lib/blog";
-import { serializeBody, slugify, type Block, type PostFields } from "@/lib/postFormat";
+import { RESERVED } from "@/lib/blog";
+import { canEdit, storeMode } from "@/lib/blogAuth";
+import { checkSlug, getStore, today } from "@/lib/blogStore";
+import { slugify, type Block, type PostFields } from "@/lib/postFormat";
 
-/* The blog editor's back end. It writes post files into content/blog/ and uploads into
-   public/blog/<slug>/. It only works under `next dev` on this machine: on the live site, and
-   for any request from another host or another website, it answers 404. */
+// Runs on every request: never built ahead of time or cached (the answer depends on who asks).
+export const dynamic = "force-dynamic";
 
-const PUBLIC_BLOG = path.join(process.cwd(), "public", "blog");
-const TRASH = path.join(POSTS_DIR, ".trash");
+/* The blog editor's back end. On this laptop it writes into the project; on the live site it
+   commits to GitHub, and only for the signed-in owner (see lib/blogAuth.ts). Anyone else, and
+   any request sent from another website, gets a 404. */
+
 const LOCAL = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+// The live site runs on Vercel, which refuses request bodies over about 4.5 MB.
+const LIVE_MAX = 4.3 * 1024 * 1024;
 const IMAGE_MAX = 30 * 1024 * 1024;
 const VIDEO_MAX = 40 * 1024 * 1024;
 const AUDIO_MAX = 25 * 1024 * 1024;
@@ -18,116 +21,73 @@ const AUDIO_EXT = [".mp3", ".m4a", ".aac", ".wav", ".ogg", ".oga", ".opus", ".fl
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 const fail = (error: string, status = 400) => json({ error }, status);
+const hidden = () => new Response("Not found", { status: 404 });
 
-function allowed(req: Request): boolean {
-  if (process.env.NODE_ENV !== "development") return false;
-  if (!LOCAL.has(new URL(req.url).hostname)) return false;
-  // A page on another website must not be able to make this browser call us.
+async function allowed(req: Request): Promise<boolean> {
+  const mode = storeMode();
+  if (mode === "off") return false;
+  const url = new URL(req.url);
   const origin = req.headers.get("origin");
-  return !origin || LOCAL.has(new URL(origin).hostname);
-}
-
-const postFile = (slug: string) => path.join(POSTS_DIR, `${slug}.mdx`);
-const exists = (p: string) => fs.access(p).then(() => true, () => false);
-
-function checkSlug(slug: unknown): string {
-  if (typeof slug !== "string" || !SLUG.test(slug) || RESERVED.has(slug)) throw new Error("bad post name");
-  return slug;
-}
-
-function today() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
-function frontmatter(f: PostFields): Record<string, unknown> {
-  const out: Record<string, unknown> = {
-    title: f.title.trim() || "Untitled",
-    date: f.date || today(),
-    summary: f.summary.trim(),
-    category: f.category,
-    tags: f.tags.map((t) => t.trim()).filter(Boolean),
-    draft: !!f.draft,
-  };
-  if (f.updated) out.updated = f.updated;
-  if (f.cover) out.cover = f.cover;
-  if (f.coverAlt) out.coverAlt = f.coverAlt;
-  return out;
-}
-
-async function writePost(slug: string, fields: PostFields, blocks: Block[]) {
-  await fs.mkdir(POSTS_DIR, { recursive: true });
-  const text = matter.stringify(serializeBody(blocks), frontmatter(fields));
-  // Write to a temp file and rename, so a crash never leaves half a post.
-  const tmp = `${postFile(slug)}.tmp`;
-  await fs.writeFile(tmp, text, "utf8");
-  await fs.rename(tmp, postFile(slug));
-}
-
-async function freeName(dir: string, base: string, ext: string): Promise<string> {
-  for (let i = 1; ; i++) {
-    const name = i === 1 ? `${base}${ext}` : `${base}-${i}${ext}`;
-    if (!(await exists(path.join(dir, name)))) return name;
+  if (mode === "local") {
+    if (!LOCAL.has(url.hostname)) return false;
+    return !origin || LOCAL.has(new URL(origin).hostname);
   }
+  // Live: the request must come from a page on this same site, from the signed-in owner.
+  if (!origin || new URL(origin).host !== url.host) return false;
+  return canEdit();
 }
 
 async function upload(form: FormData) {
+  const store = getStore()!;
+  const live = storeMode() === "github";
   const slug = checkSlug(form.get("slug"));
   const file = form.get("file");
   if (!(file instanceof File)) return fail("no file");
-  const dir = path.join(PUBLIC_BLOG, slug);
-  await fs.mkdir(dir, { recursive: true });
+  if (live && file.size > LIVE_MAX) {
+    return fail(`This file is ${(file.size / 1048576).toFixed(1)} MB. On the live site files up to 4 MB can be added. Put a longer video on YouTube and paste the link, or add it from the laptop.`);
+  }
   const ext = path.extname(file.name).toLowerCase();
   const base = slugify(path.basename(file.name, ext)) || "file";
+  const bytes = () => file.arrayBuffer().then((b) => Buffer.from(b));
 
   if (file.type.startsWith("video/") || [".mp4", ".webm", ".mov"].includes(ext)) {
     if (ext === ".mov" || file.type === "video/quicktime") {
       return fail("MOV files do not play in every browser. Save it as MP4 first, or upload it to YouTube and paste the link.");
     }
-    if (file.size > VIDEO_MAX) {
-      return fail(`This video is ${(file.size / 1048576).toFixed(0)} MB. Videos up to 40 MB can go here; upload longer ones to YouTube and paste the link.`);
-    }
-    const name = await freeName(dir, base, ext || ".mp4");
-    await fs.writeFile(path.join(dir, name), Buffer.from(await file.arrayBuffer()));
-    return json({ src: `./${name}`, kind: "video" });
+    if (file.size > VIDEO_MAX) return fail(`This video is ${(file.size / 1048576).toFixed(0)} MB. Videos up to 40 MB can go here; upload longer ones to YouTube and paste the link.`);
+    return json({ ...(await store.putMedia(slug, base, ext || ".mp4", await bytes())), kind: "video" });
   }
 
   if (file.type.startsWith("audio/") || AUDIO_EXT.includes(ext)) {
     if (!AUDIO_EXT.includes(ext)) return fail("Audio has to be MP3, M4A, AAC, WAV, OGG, Opus or FLAC.");
-    if (file.size > AUDIO_MAX) {
-      return fail(`This audio file is ${(file.size / 1048576).toFixed(0)} MB. Files up to 25 MB can go here; for a long recording, save it as MP3 first.`);
-    }
-    const name = await freeName(dir, base, ext);
-    await fs.writeFile(path.join(dir, name), Buffer.from(await file.arrayBuffer()));
-    return json({ src: `./${name}`, kind: "audio" });
+    if (file.size > AUDIO_MAX) return fail(`This audio file is ${(file.size / 1048576).toFixed(0)} MB. Files up to 25 MB can go here; for a long recording, save it as MP3 first.`);
+    return json({ ...(await store.putMedia(slug, base, ext, await bytes())), kind: "audio" });
   }
 
   if (file.type.startsWith("image/")) {
     if (file.size > IMAGE_MAX) return fail("This picture is over 30 MB.");
-    const buf = Buffer.from(await file.arrayBuffer());
-    if (ext === ".gif") {
-      const name = await freeName(dir, base, ".gif"); // keep animation as it is
-      await fs.writeFile(path.join(dir, name), buf);
-      return json({ src: `./${name}`, kind: "image" });
-    }
-    // Turn the photo the right way up, shrink it to at most 2000px wide and save it as WebP,
-    // so phone photos of 5-10 MB become a few hundred KB in the repo.
+    const buf = await bytes();
+    if (ext === ".gif") return json({ ...(await store.putMedia(slug, base, ".gif", buf)), kind: "image" }); // keeps the animation
+    // Turn the photo the right way up, shrink it to at most 2000px and save it as WebP, so phone
+    // photos of 5-10 MB become a few hundred KB. A WebP the browser already shrank is kept as it is.
     const sharp = (await import("sharp")).default;
     let out: Buffer;
     try {
-      out = await sharp(buf).rotate().resize({ width: 2000, height: 2000, fit: "inside", withoutEnlargement: true }).webp({ quality: 82 }).toBuffer();
+      const meta = await sharp(buf).metadata();
+      out = meta.format === "webp" && (meta.width ?? 0) <= 2000 && (meta.height ?? 0) <= 2000
+        ? buf
+        : await sharp(buf).rotate().resize({ width: 2000, height: 2000, fit: "inside", withoutEnlargement: true }).webp({ quality: 82 }).toBuffer();
     } catch {
       return fail("Could not read this picture. If it is an iPhone HEIC photo, export it as JPG first.");
     }
-    const name = await freeName(dir, base, ".webp");
-    await fs.writeFile(path.join(dir, name), out);
-    return json({ src: `./${name}`, kind: "image" });
+    return json({ ...(await store.putMedia(slug, base, ".webp", out)), kind: "image" });
   }
   return fail("Only pictures (JPG, PNG, WebP, GIF), videos (MP4, WebM) and audio (MP3, M4A, WAV, OGG, FLAC) can be added.");
 }
 
 export async function POST(req: Request) {
-  if (!allowed(req)) return new Response("Not found", { status: 404 });
+  if (!(await allowed(req))) return hidden();
+  const store = getStore()!;
   try {
     if ((req.headers.get("content-type") ?? "").startsWith("multipart/form-data")) {
       return await upload(await req.formData());
@@ -140,23 +100,21 @@ export async function POST(req: Request) {
       let base = slugify(title) || "post";
       if (RESERVED.has(base)) base = `${base}-post`;
       let slug = base;
-      for (let i = 2; await exists(postFile(slug)); i++) slug = `${base}-${i}`;
-      await writePost(slug, { title, date: today(), summary: "", category: body.category ?? "tech", tags: [], draft: true }, []);
+      for (let i = 2; await store.exists(slug); i++) slug = `${base}-${i}`;
+      const fields: PostFields = { title, date: today(), summary: "", category: body.category ?? "tech", tags: [], draft: true };
+      await store.save(slug, fields, [], []);
       return json({ slug });
     }
 
     if (body.action === "save") {
       const slug = checkSlug(body.slug);
-      if (!(await exists(postFile(slug)))) return fail("This post no longer exists.", 404);
-      await writePost(slug, body.fields as PostFields, body.blocks as Block[]);
+      if (!(await store.exists(slug))) return fail("This post no longer exists.", 404);
+      await store.save(slug, body.fields as PostFields, body.blocks as Block[], Array.isArray(body.media) ? body.media : []);
       return json({ ok: true, savedAt: Date.now() });
     }
 
     if (body.action === "delete") {
-      // Moved into content/blog/.trash/ rather than deleted, so a mistake can be undone.
-      const slug = checkSlug(body.slug);
-      await fs.mkdir(TRASH, { recursive: true });
-      await fs.rename(postFile(slug), path.join(TRASH, `${slug}-${Date.now()}.mdx`));
+      await store.remove(checkSlug(body.slug));
       return json({ ok: true });
     }
 
@@ -166,7 +124,7 @@ export async function POST(req: Request) {
   }
 }
 
-export function GET(req: Request) {
-  if (!allowed(req)) return new Response("Not found", { status: 404 });
+export async function GET(req: Request) {
+  if (!(await allowed(req))) return hidden();
   return fail("use POST");
 }

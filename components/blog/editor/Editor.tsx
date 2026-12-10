@@ -31,7 +31,31 @@ async function api(body: unknown) {
 
 const ACCEPT = "image/*,video/mp4,video/webm,audio/*,.m4a,.flac,.opus";
 
-async function uploadFile(slug: string, file: File): Promise<{ src: string; kind: "image" | "video" | "audio" }> {
+type Staged = { path: string; sha: string };
+type Uploaded = { src: string; kind: "image" | "video" | "audio"; staged?: Staged };
+
+/** Shrinks a photo in the browser to at most 2000px (WebP, or JPEG where WebP cannot be made),
+    so it fits the live site's upload limit. GIFs and anything that fails are sent as they are. */
+async function shrinkImage(file: File): Promise<File> {
+  if (!file.type.startsWith("image/") || file.type === "image/gif") return file;
+  try {
+    const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const k = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
+    const toBlob = (type: string, q: number) => new Promise<Blob | null>((r) => c.toBlob(r, type, q));
+    let blob = await toBlob("image/webp", 0.82);
+    if (!blob || blob.type !== "image/webp") blob = await toBlob("image/jpeg", 0.85);
+    if (!blob) return file;
+    const ext = blob.type === "image/webp" ? ".webp" : ".jpg";
+    return new File([blob], file.name.replace(/\.[^.]+$/, "") + ext, { type: blob.type });
+  } catch {
+    return file;
+  }
+}
+
+async function uploadFile(slug: string, file: File): Promise<Uploaded> {
   const fd = new FormData();
   fd.set("slug", slug);
   fd.set("file", file);
@@ -53,41 +77,71 @@ function AutoText(props: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { v
   return <textarea ref={ref} rows={1} {...props} />;
 }
 
-export default function Editor({ slug, initialFields, initialBlocks, cats }: {
-  slug: string; initialFields: PostFields; initialBlocks: Block[]; cats: Cat[];
+/* On this laptop every change is written to the post file a moment later. On the live site each
+   save is a commit (and a rebuild), so changes are kept on this device as you type and only go to
+   GitHub when you press Save; new photos wait as uploaded files until then. */
+export default function Editor({ slug, initialFields, initialBlocks, cats, live = false }: {
+  slug: string; initialFields: PostFields; initialBlocks: Block[]; cats: Cat[]; live?: boolean;
 }) {
   const [fields, setFields] = useState(initialFields);
   const [blocks, setBlocks] = useState(initialBlocks);
+  const [staged, setStaged] = useState<Staged[]>([]); // live: uploaded files not committed yet
+  const [previews, setPreviews] = useState<Record<string, string>>({}); // live: new files shown from this device
   const [status, setStatus] = useState<Status>("saved");
   const [error, setError] = useState("");
+  const [note, setNote] = useState("");
   const [busy, setBusy] = useState<string | null>(null); // which drop zone is uploading
-  const latest = useRef({ fields, blocks });
-  latest.current = { fields, blocks };
-  const lastSaved = useRef(JSON.stringify({ fields: initialFields, blocks: initialBlocks }));
+  const latest = useRef({ fields, blocks, staged });
+  latest.current = { fields, blocks, staged };
+  const snapshot = (v: { fields: PostFields; blocks: Block[] }) => JSON.stringify({ fields: v.fields, blocks: v.blocks });
+  const lastSaved = useRef(snapshot({ fields: initialFields, blocks: initialBlocks }));
+  const draftKey = `blog-draft:${slug}`;
 
   const color = cats.find((c) => c.id === fields.category)?.color ?? "#cfa24a";
+  const resolve = (src: string) => previews[src] ?? mediaPath(slug, src);
 
   const save = useCallback(async () => {
     setStatus("saving");
-    const snap = JSON.stringify(latest.current);
+    const cur = latest.current;
+    const snap = snapshot(cur);
     try {
-      await api({ action: "save", slug, ...latest.current });
+      await api({ action: "save", slug, fields: cur.fields, blocks: cur.blocks, media: cur.staged });
       lastSaved.current = snap;
-      setStatus(JSON.stringify(latest.current) === snap ? "saved" : "dirty");
+      if (live) {
+        setStaged((s) => s.filter((x) => !cur.staged.includes(x)));
+        localStorage.removeItem(draftKey);
+        setNote(cur.fields.draft ? "Saved to GitHub as a draft." : "Saved to GitHub. The site shows it in about a minute.");
+      }
+      setStatus(snapshot(latest.current) === snap ? "saved" : "dirty");
       setError("");
     } catch (e) {
       setStatus("error");
       setError((e as Error).message);
     }
-  }, [slug]);
+  }, [slug, live, draftKey]);
 
-  // Save a moment after the last change.
+  // Live: bring back changes this device kept but never saved (after a reload or a lost connection).
   useEffect(() => {
-    if (JSON.stringify({ fields, blocks }) === lastSaved.current) return;
+    if (!live) return;
+    try {
+      const kept = JSON.parse(localStorage.getItem(draftKey) ?? "null");
+      if (kept && snapshot(kept) !== lastSaved.current) {
+        setFields(kept.fields); setBlocks(kept.blocks); setStaged(kept.staged ?? []);
+        setNote("Brought back changes from this device that were not saved yet. Press Save to keep them.");
+      }
+    } catch { /* nothing kept */ }
+  }, [live, draftKey]);
+
+  // After a change: on the laptop, save a moment later; live, keep it on this device until Save.
+  useEffect(() => {
+    if (snapshot({ fields, blocks }) === lastSaved.current && !staged.length) return;
     setStatus("dirty");
-    const t = setTimeout(save, 1200);
+    const t = setTimeout(() => {
+      if (live) localStorage.setItem(draftKey, JSON.stringify({ fields, blocks, staged }));
+      else save();
+    }, live ? 500 : 1200);
     return () => clearTimeout(t);
-  }, [fields, blocks, save]);
+  }, [fields, blocks, staged, save, live, draftKey]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -157,7 +211,9 @@ export default function Editor({ slug, initialFields, initialBlocks, cats }: {
     setError("");
     for (const file of Array.from(files)) {
       try {
-        const { src, kind } = await uploadFile(slug, file);
+        const send = live ? await shrinkImage(file) : file;
+        const { src, kind, staged: st } = await uploadFile(slug, send);
+        if (st) { setStaged((s) => [...s, st]); setPreviews((p) => ({ ...p, [src]: URL.createObjectURL(send) })); }
         const m: Media = { id: newId(), kind, side, src, caption: "" };
         updateBlock(blockId, (b) => ({ ...b, media: [...b.media, m] }));
       } catch (e) {
@@ -199,8 +255,10 @@ export default function Editor({ slug, initialFields, initialBlocks, cats }: {
   const setCover = async (file: File) => {
     setBusy("cover");
     try {
-      const { src, kind } = await uploadFile(slug, file);
+      const send = live ? await shrinkImage(file) : file;
+      const { src, kind, staged: st } = await uploadFile(slug, send);
       if (kind !== "image") throw new Error("The cover has to be a picture.");
+      if (st) { setStaged((s) => [...s, st]); setPreviews((p) => ({ ...p, [src]: URL.createObjectURL(send) })); }
       setField("cover", src);
     } catch (e) {
       setError((e as Error).message);
@@ -208,7 +266,9 @@ export default function Editor({ slug, initialFields, initialBlocks, cats }: {
     setBusy(null);
   };
 
-  const statusText = { saved: "Saved", dirty: "Unsaved changes", saving: "Saving…", error: "Not saved" }[status];
+  const statusText = live
+    ? { saved: "Saved to GitHub", dirty: "Not saved yet · kept on this device", saving: "Saving to GitHub…", error: "Not saved" }[status]
+    : { saved: "Saved", dirty: "Unsaved changes", saving: "Saving…", error: "Not saved" }[status];
 
   return (
     <div className="ed" style={{ ["--c" as string]: color }}>
@@ -217,12 +277,16 @@ export default function Editor({ slug, initialFields, initialBlocks, cats }: {
         <span className={`ed-status ${status}`}>{statusText}</span>
         <label className="ed-toggle">
           <input type="checkbox" checked={!fields.draft} onChange={(e) => setField("draft", !e.target.checked)} />
-          <span>{fields.draft ? "Draft, only on localhost" : "Ready to publish"}</span>
+          <span>{fields.draft ? (live ? "Draft, hidden from the site" : "Draft, only on localhost") : "Ready to publish"}</span>
         </label>
-        <a className="ed-btn" href={`/blog/${slug}`} target="_blank" rel="noopener">Preview ↗</a>
+        {/* Live, a draft has no page yet, and a post's page shows what was last published. */}
+        {(!live || !fields.draft) && (
+          <a className="ed-btn" href={`/blog/${slug}`} target="_blank" rel="noopener">{live ? "View live ↗" : "Preview ↗"}</a>
+        )}
         <button className="ed-btn primary" type="button" onClick={save}>Save</button>
       </div>
       {error && <p className="ed-error ui" role="alert">{error} <button type="button" onClick={() => setError("")}>×</button></p>}
+      {note && !error && <p className="ed-note ui" role="status">{note} <button type="button" onClick={() => setNote("")}>×</button></p>}
 
       <section className="ed-meta">
         <div className="ed-cats ui" role="radiogroup" aria-label="Topic">
@@ -242,7 +306,7 @@ export default function Editor({ slug, initialFields, initialBlocks, cats }: {
           {fields.cover ? (
             <>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={mediaPath(slug, fields.cover)} alt="" />
+              <img src={resolve(fields.cover)} alt="" />
               <input value={fields.coverAlt ?? ""} placeholder="What the cover shows (for screen readers)" onChange={(e) => setField("coverAlt", e.target.value)} />
               <button type="button" onClick={() => setField("cover", undefined)}>Remove cover</button>
             </>
@@ -271,7 +335,7 @@ export default function Editor({ slug, initialFields, initialBlocks, cats }: {
               {(["left", "right"] as const).map((side) => (
                 <div key={side} className={`ed-rail ${side}`} {...dropProps(b.id, side, `${b.id}-${side}`)}>
                   {b.media.filter((m) => m.side === side).map((m) => (
-                    <MediaCard key={m.id} m={m} slug={slug} first={i === 0} last={i === blocks.length - 1}
+                    <MediaCard key={m.id} m={m} src={resolve(m.src)} first={i === 0} last={i === blocks.length - 1}
                       onChange={(p) => updateMedia(m.id, p)} onRemove={() => removeMedia(m.id)} onShift={(d) => shiftMedia(m.id, d)} />
                   ))}
                   <AddZone side={side} busy={busy === `${b.id}-${side}`}
@@ -280,7 +344,7 @@ export default function Editor({ slug, initialFields, initialBlocks, cats }: {
               ))}
               <div className="ed-text">
                 {b.media.filter((m) => m.side === "center" || m.side === "wide").map((m) => (
-                  <MediaCard key={m.id} m={m} slug={slug} first={i === 0} last={i === blocks.length - 1}
+                  <MediaCard key={m.id} m={m} src={resolve(m.src)} first={i === 0} last={i === blocks.length - 1}
                     onChange={(p) => updateMedia(m.id, p)} onRemove={() => removeMedia(m.id)} onShift={(d) => shiftMedia(m.id, d)} />
                 ))}
                 <AutoText
@@ -369,11 +433,11 @@ function Inserter({ onText, onFiles, onYouTube, drop, busy }: {
   );
 }
 
-function MediaCard({ m, slug, first, last, onChange, onRemove, onShift }: {
-  m: Media; slug: string; first: boolean; last: boolean;
+function MediaCard({ m, src, first, last, onChange, onRemove, onShift }: {
+  m: Media; src: string; first: boolean; last: boolean;
   onChange: (p: Partial<Media>) => void; onRemove: () => void; onShift: (d: -1 | 1) => void;
 }) {
-  const src = mediaPath(slug, m.src);
+  const [missing, setMissing] = useState(false);
   const yt = m.kind === "youtube" ? youtubeId(m.src) : undefined;
   return (
     <figure
@@ -396,7 +460,9 @@ function MediaCard({ m, slug, first, last, onChange, onRemove, onShift }: {
       </div>
       {m.kind === "image" && (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt="" draggable={false} />
+        missing
+          ? <div className="ed-missing ui">Uploaded. It shows here after the post is saved and the site has updated.</div>
+          : <img src={src} alt="" draggable={false} onError={() => setMissing(true)} />
       )}
       {m.kind === "video" && (m.loop ? <video src={src} autoPlay muted loop playsInline /> : <video src={src} controls playsInline preload="metadata" />)}
       {m.kind === "youtube" && (

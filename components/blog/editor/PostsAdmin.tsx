@@ -8,7 +8,7 @@ type Row = { slug: string; title: string; date: string; draft: boolean; catLabel
 type Cat = { id: string; label: string; color: string };
 
 /* /blog/write: every post (drafts too), and a box to start a new one. */
-export default function PostsAdmin({ posts, cats }: { posts: Row[]; cats: Cat[] }) {
+export default function PostsAdmin({ posts, cats, live = false }: { posts: Row[]; cats: Cat[]; live?: boolean }) {
   const router = useRouter();
   const [title, setTitle] = useState("");
   const [cat, setCat] = useState(cats[0]?.id ?? "tech");
@@ -27,7 +27,10 @@ export default function PostsAdmin({ posts, cats }: { posts: Row[]; cats: Cat[] 
   };
 
   const remove = async (slug: string, t: string) => {
-    if (!window.confirm(`Move “${t}” to content/blog/.trash/?`)) return;
+    const msg = live
+      ? `Delete “${t}”? It is removed from the site; GitHub keeps the old version in the repo history.`
+      : `Move “${t}” to content/blog/.trash/?`;
+    if (!window.confirm(msg)) return;
     const r = await fetch("/api/blog-editor", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "delete", slug }) });
     if (r.ok) router.refresh();
     else setError("Could not delete the post.");
@@ -61,7 +64,8 @@ export default function PostsAdmin({ posts, cats }: { posts: Row[]; cats: Cat[] 
             </Link>
             <span className="ed-list-acts ui">
               <Link href={`/blog/write/${p.slug}`}>Edit</Link>
-              <a href={`/blog/${p.slug}`} target="_blank" rel="noopener">View ↗</a>
+              {/* On the live site a draft has no page yet. */}
+              {(!live || !p.draft) && <a href={`/blog/${p.slug}`} target="_blank" rel="noopener">View ↗</a>}
               <button type="button" onClick={() => remove(p.slug, p.title)}>Delete</button>
             </span>
           </li>

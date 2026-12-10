@@ -40,12 +40,47 @@ hour. Secrets stay on the server.
 To just print your current top 5 artists in the terminal: `node scripts/top-artists.mjs` with the same
 two variables (add `medium_term` or `long_term` for longer ranges).
 
+## Blog
+
+Posts live at `/blog`. Each post is a file in `content/blog/<name>.mdx`, and its pictures, clips and
+audio are in `public/blog/<name>/`. A post marked as a draft never shows on the site.
+
+You never have to edit these files by hand. Open the editor at `/blog/write`:
+
+- **On this laptop** (`npm run dev`, then <http://localhost:3000/blog/write>): no sign-in. Changes save
+  straight into the files; push to GitHub to put them online.
+- **On the live site** (<https://divyanshuchoudhury.vercel.app/blog/write>): sign in with GitHub. Only the
+  account `DCchoudhury15` gets in. Pressing **Save** makes a commit to this repo, and Vercel puts the
+  post online about a minute later. Until you press Save, changes stay in your browser. On the live
+  site one file can be up to 4 MB (photos are shrunk before upload); put longer videos on YouTube.
+
+### Turning on the live editor (once)
+
+1. **Sign-in app.** On GitHub go to Settings > Developer settings > OAuth Apps > New OAuth App.
+   Homepage URL `https://divyanshuchoudhury.vercel.app`, callback URL
+   `https://divyanshuchoudhury.vercel.app/api/blog-auth/callback`. Copy the Client ID and create a
+   Client secret.
+2. **Token for saving.** Settings > Developer settings > Personal access tokens > Fine-grained tokens >
+   Generate new token. Repository access: only `DCchoudhury15/portfolio`. Permissions: Contents,
+   Read and write. Nothing else.
+3. **Session secret.** Run `openssl rand -base64 48` and copy the output.
+4. In Vercel, open the project > Settings > Environment Variables and add, for Production:
+   `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `BLOG_GITHUB_TOKEN` (the token from step 2) and
+   `SESSION_SECRET` (from step 3). Then redeploy.
+
+Without all four the live editor stays off and `/blog/write` is a 404. The sign-in itself asks GitHub
+for no access to your repos; only the token from step 2 can write, and only to this repo.
+
 ## Layout
 
 ```
 app/page.tsx              the page
 app/globals.css           all styles
 app/api/top-artists/      Spotify top artists endpoint
+app/blog/                 blog pages and the editor (/blog/write)
+app/api/blog-editor/      editor saves and uploads (lib/blogStore.ts: files or GitHub commits)
+app/api/blog-auth/        sign in with GitHub for the live editor (lib/blogAuth.ts)
+content/blog/             the posts
 lib/content.ts            every piece of text on the site
 lib/lightshow.ts          WebGL light-show shader
 lib/sky.json              precomputed birth-night sky (scripts/build-sky.mjs)

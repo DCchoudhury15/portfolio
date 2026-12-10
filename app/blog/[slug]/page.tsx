@@ -4,6 +4,7 @@ import Image from "next/image";
 import { notFound } from "next/navigation";
 import ReadingBar from "@/components/blog/ReadingBar";
 import Lightbox from "@/components/blog/Lightbox";
+import OwnerLink from "@/components/blog/OwnerLink";
 import { CATEGORIES, formatDate, getAllPosts, getNeighbours, getPost, tagSlug } from "@/lib/blog";
 import { renderPost } from "@/lib/mdx";
 
@@ -50,8 +51,7 @@ export default async function PostPage({ params }: Props) {
       <article className="post">
 <div className="post-top ui">
           <Link className="back" href="/blog">← All writing</Link>
-          {/* Only on this laptop: the live site has no editor. */}
-          {process.env.NODE_ENV === "development" && <Link className="dev-edit" href={`/blog/write/${post.slug}`}>✎ Edit this post</Link>}
+          <OwnerLink href={`/blog/write/${post.slug}`}>✎ Edit this post</OwnerLink>
         </div>
         <header className="post-head">
           <div className="post-meta ui">
