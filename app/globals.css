@@ -510,3 +510,9 @@ main.blog { padding-top: 120px; min-height: 70vh; }
 .comments-note { margin: 0 0 18px; font-size: 14px; color: var(--muted); }
 .comments-box { min-height: 120px; }
 .comments-box iframe { color-scheme: dark; }
+
+/* The public visitor number, under the page's last note and the blog footer. */
+.visitors { display: flex; align-items: center; justify-content: center; gap: 9px; margin: 0 auto; padding-block: 6px 40px; font-size: 13px; letter-spacing: .02em; color: var(--muted); }
+.visitors-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 10px var(--gold); animation: visitors-pulse 2.6s ease-in-out infinite; }
+@keyframes visitors-pulse { 50% { opacity: .35; box-shadow: 0 0 2px var(--gold); } }
+@media (prefers-reduced-motion: reduce) { .visitors-dot { animation: none; } }

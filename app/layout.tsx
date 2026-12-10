@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Gloock, Hanken_Grotesk, Newsreader } from "next/font/google";
+import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
 
 const display = Gloock({ weight: "400", subsets: ["latin"], variable: "--font-display", display: "swap" });
@@ -29,7 +30,11 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${display.variable} ${body.variable} ${ui.variable}`}>
-      <body>{children}</body>
+      <body>
+        {children}
+        {/* Private visitor stats in the Vercel dashboard (no cookies); see README, "Visitors". */}
+        <Analytics />
+      </body>
     </html>
   );
 }

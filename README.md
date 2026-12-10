@@ -94,3 +94,10 @@ To update the site's text, edit `lib/content.ts`.
 Star positions, colours and constellation lines: [d3-celestial](https://github.com/ofrohn/d3-celestial)
 data, Copyright (c) 2015 Olaf Frohn, BSD 3-Clause licence. Moon and planet positions:
 [astronomy-engine](https://github.com/cosinekitty/astronomy) (MIT).
+
+## Visitors
+
+Two counts, both off until switched on in Vercel:
+
+- **Private stats** (only you see them): Vercel Web Analytics, the `<Analytics />` tag in `app/layout.tsx`. Turn it on in the Vercel project, **Analytics** tab, **Enable**. It shows visitors, pages, countries, devices and where people came from. It uses no cookies.
+- **Public number** ("N people have visited", at the bottom of the home page and the blog): `app/api/visitors/route.ts` and `lib/visitors.ts`. Each visitor is a one-way hash of their IP address and browser, added to a Redis HyperLogLog, so each person is counted once and nothing personal is stored. Bots, requests from other websites and the signed-in owner are not counted. To turn it on, in the Vercel project open **Storage**, create an **Upstash for Redis** database on the free plan and connect it to this project; that adds `KV_REST_API_URL` and `KV_REST_API_TOKEN`. Then redeploy.
