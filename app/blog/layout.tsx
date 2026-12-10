@@ -1,9 +1,10 @@
 import Link from "next/link";
 import Nav from "@/components/Nav";
 import NightSky from "@/components/NightSky";
+import BlogOwl from "@/components/blog/BlogOwl";
 
-/* The blog keeps the night sky but dims it, and leaves out the tree and the owl, so the page is
-   calm to read. */
+/* The blog keeps the night sky, dimmed so the page is calm to read, and the owl from the home
+   page, which perches on the titles and pictures instead of a tree. */
 export default function BlogLayout({ children }: { children: React.ReactNode }) {
   return (
     <>
@@ -11,6 +12,7 @@ export default function BlogLayout({ children }: { children: React.ReactNode }) 
       <div className="sky-dim" aria-hidden="true" />
       <Nav />
       <main className="blog">{children}</main>
+      <BlogOwl />
       <footer className="blog-foot wrap ui">
         <Link href="/">← Home</Link>
         <Link href="/blog">All writing</Link>

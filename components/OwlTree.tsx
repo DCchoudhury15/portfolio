@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { drawOwl, OWL_BOX, OWL_POSES, type OwlPose } from "@/lib/owlArt";
-import { playOwl, type OwlCall } from "@/lib/hoot";
+import { OWL_BOX, OWL_POSES, type OwlPose } from "@/lib/owlArt";
+import { paintOwl, runOwl, type Perch } from "@/lib/owlRunner";
 
 /**
  * A tall pine down the right side of the page, starting where the hero ends, and a snowy owl that
@@ -28,7 +28,6 @@ const WIDE: Size = { k: 1, owl: 0.56 };
 const SMALL: Size = { k: 0.32, owl: 0.23 };
 const BAND = 288; // height of each strip of the tree, in CSS pixels; each strip of needles sways on its own
 
-type Perch = { x: number; y: number };
 // The owl's body inside its drawing box, the part that answers clicks.
 const OWL_HIT = { x: 200, y: 90, w: 120, h: 220 }; // in pixels, relative to the top of the tree
 
@@ -179,21 +178,6 @@ function strips(src: HTMLCanvasElement, cssWidth: number, cssHeight: number, dpr
   return bands;
 }
 
-/** Paints one pose of the snowy owl, lit by the same cool moonlight as the tree. */
-function paintOwl(pose: OwlPose, size: Size) {
-  const scale = size.owl * 2;
-  const c = document.createElement("canvas");
-  c.width = Math.round(OWL_BOX.w * scale); c.height = Math.round(OWL_BOX.h * scale);
-  const ctx = c.getContext("2d")!;
-  ctx.scale(scale, scale);
-  drawOwl(ctx, pose);
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.globalCompositeOperation = "source-atop";
-  ctx.fillStyle = "rgba(70,92,150,.12)";
-  ctx.fillRect(0, 0, c.width, c.height);
-  return c.toDataURL("image/png");
-}
-
 export default function OwlTree() {
   const [tree, setTree] = useState<{ top: number; height: number; size: Size; strips: HTMLCanvasElement[]; perches: Perch[] } | null>(null);
   const [frames, setFrames] = useState<Record<OwlPose, string> | null>(null);
@@ -208,7 +192,7 @@ export default function OwlTree() {
   useEffect(() => {
     if (!owlSize) return;
     const out = {} as Record<OwlPose, string>;
-    for (const pose of OWL_POSES) out[pose] = paintOwl(pose, owlSize);
+    for (const pose of OWL_POSES) out[pose] = paintOwl(pose, owlSize.owl);
     setFrames(out);
   }, [owlSize]);
 
@@ -280,135 +264,36 @@ export default function OwlTree() {
     return () => { ro.disconnect(); removeEventListener("resize", build); };
   }, []);
 
+  // The owl lives on the branches: it stays put while its branch is comfortably on screen,
+  // otherwise it flies to the branch nearest the middle of the screen, swooping out from the tree.
   useEffect(() => {
     const owl = owlRef.current, img = imgRef.current, hit = hitRef.current;
-    if (!tree || !owl || !img || !hit || !tree.perches.length) return;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const { perches } = tree;
-
-    let x = 0, y = 0, current = -1, raf = 0;
-    const { k, owl: scale } = tree.size;
-    const place = () => { owl.style.transform = `translate3d(${x - (OWL_BOX.w * scale) / 2}px, ${y - OWL_BOX.feetY * scale}px, 0)`; };
-    // Wingbeats while flying. While perched, the owl does what owls do every few seconds: blinks,
-    // glances left or right, cocks its head, or preens its shoulder feathers.
-    let flap = 0, idle = 0;
-    const show = (pose: OwlPose) => { if (frames) img.src = frames[pose]; };
-    const play = (steps: [OwlPose, number][], then: () => void) => {
-      const [pose, ms] = steps[0];
-      show(pose);
-      idle = window.setTimeout(() => (steps.length > 1 ? play(steps.slice(1), then) : then()), ms);
-    };
-    // The owl twists its head right round to look behind it, holds, and turns back.
-    const twist = (): [OwlPose, number][] => {
-      const [look, sideways]: [OwlPose, OwlPose] = Math.random() < 0.5 ? ["lookL", "sideL"] : ["lookR", "sideR"];
-      return [[look, 140], [sideways, 140], ["back", 1300], [sideways, 140], [look, 140], ["perch", 200], ["blink", 140]];
-    };
-    const nextIdle = () => {
-      idle = window.setTimeout(() => {
-        const v = Math.random(), side: OwlPose = Math.random() < 0.5 ? "lookL" : "lookR", other: OwlPose = side === "lookL" ? "lookR" : "lookL";
-        const nibble: [OwlPose, number][] = [];
-        for (let k = 0; k < 8; k++) nibble.push([k % 2 ? "preen2" : "preen1", 140 + Math.random() * 120]);
-        const routine: [OwlPose, number][] =
-          v < 0.26 ? [["blink", 150]] :
-          v < 0.48 ? [[side, 900 + Math.random() * 700], ["perch", 250]] :
-          v < 0.62 ? [[side, 800], ["perch", 200], [other, 900], ["perch", 200]] :
-          v < 0.74 ? [["tilt", 1100], ["perch", 200]] :
-          v < 0.86 ? twist() :
-          [...nibble, ["perch", 300], ["blink", 150]];
-        play(routine, () => { show("perch"); nextIdle(); });
-      }, 2200 + Math.random() * 2600);
-    };
-    const startFlap = () => {
-      clearTimeout(idle);
-      clearInterval(flap);
-      const beat: OwlPose[] = ["mid", "up", "mid", "down"];
-      let k = 0;
-      show("up");
-      flap = window.setInterval(() => show(beat[k++ % beat.length]), 110);
-    };
-    const stopFlap = () => { clearInterval(flap); show("perch"); if (!reduced) nextIdle(); };
-    if (!reduced) nextIdle();
-
-    // The branch the owl should be on: stay put while its branch is comfortably on screen,
-    // otherwise go to the branch nearest the middle of the screen.
-    const choose = () => {
-      const top = scrollY - tree.top, h = innerHeight;
-      if (current >= 0) {
-        const py = perches[current].y;
-        if (py > top + h * 0.22 && py < top + h * 0.8) return current;
-      }
-      const mid = top + h * 0.5;
-      let best = 0;
-      for (let i = 1; i < perches.length; i++) if (Math.abs(perches[i].y - mid) < Math.abs(perches[best].y - mid)) best = i;
-      return best;
-    };
-
-    const flyTo = (i: number) => {
-      current = i;
-      const b = perches[i];
-      if (reduced) { x = b.x; y = b.y; place(); return; }
-      cancelAnimationFrame(raf);
-      const x0 = x, y0 = y, x2 = b.x, y2 = b.y;
-      // Swoop out from the tree into open air, then glide back in to the branch.
-      const cx = Math.min(x0, x2) - (90 + Math.min(80, Math.abs(y2 - y0) * 0.08)) * k, cy = (y0 + y2) / 2 - 30 * k;
-      const dur = Math.min(1800, 700 + Math.abs(y2 - y0) * 0.45);
-      const start = performance.now();
-      owl.classList.add("flying");
-      startFlap();
-      const step = (now: number) => {
-        const p = Math.min(1, (now - start) / dur), e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
-        x = (1 - e) * (1 - e) * x0 + 2 * (1 - e) * e * cx + e * e * x2;
-        y = (1 - e) * (1 - e) * y0 + 2 * (1 - e) * e * cy + e * e * y2;
-        place();
-        if (p < 1) raf = requestAnimationFrame(step);
-        else { raf = 0; owl.classList.remove("flying"); stopFlap(); }
-      };
-      raf = requestAnimationFrame(step);
-    };
-
-    // Start already perched, with no flight.
-    current = choose();
-    x = perches[current].x; y = perches[current].y;
-    place();
-    owl.classList.add("on");
-
-    const onScroll = () => { const next = choose(); if (next !== current) flyTo(next); };
-    addEventListener("scroll", onScroll, { passive: true });
-    addEventListener("resize", onScroll);
-
-    // Clicking the owl: it gives a startled squash and hoots, twists its head right round with a
-    // great horned owl's call, puffs up and clacks its bill, or calls "ke-wick!" and flies to another branch.
-    // Each click picks a different reaction from the last one.
-    const settle = () => { show("perch"); if (!reduced) nextIdle(); };
-    let last = -1;
-    const onClick = () => {
-      if (raf) return; // already flying
-      let pick = Math.floor(Math.random() * 4);
-      if (pick === last) pick = (pick + 1) % 4;
-      last = pick;
-      clearTimeout(idle);
-      const calls: OwlCall[] = ["hoot", "horned", "clack", "kewick"];
-      playOwl(calls[pick]);
-      if (reduced) return;
-      if (pick === 0) {
-        img.animate([{ transform: "scale(1)" }, { transform: "scale(1.06, .95)" }, { transform: "scale(.97, 1.04)" }, { transform: "scale(1)" }], { duration: 420, easing: "ease-out" });
-        play([["blink", 120], ["perch", 200], ["tilt", 600]], settle);
-      } else if (pick === 1) {
-        play(twist(), settle);
-      } else if (pick === 2) {
-        img.animate([{ transform: "scale(1)" }, { transform: "scale(1.1, 1.06)", offset: 0.3 }, { transform: "scale(1.1, 1.06)", offset: 0.7 }, { transform: "scale(1)" }], { duration: 1500, easing: "ease-in-out" });
-        const nibble: [OwlPose, number][] = [];
-        for (let n = 0; n < 6; n++) nibble.push([n % 2 ? "preen2" : "preen1", 170]);
-        play([...nibble, ["perch", 200], ["blink", 140]], settle);
-      } else {
-        // Off to another branch on screen if there is one, or a loop out and back to this one.
+    if (!tree || !owl || !img || !hit || !frames || !tree.perches.length) return;
+    const { k } = tree.size;
+    const run = runOwl({
+      owl, img, hit, frames, scale: tree.size.owl,
+      perches: () => tree.perches,
+      choose: (perches, current) => {
         const top = scrollY - tree.top, h = innerHeight;
-        const near = perches.map((p, i) => ({ p, i })).filter(({ p, i }) => i !== current && p.y > top + h * 0.15 && p.y < top + h * 0.85);
-        flyTo(near.length ? near[Math.floor(Math.random() * near.length)].i : current);
-      }
-    };
-    hit.addEventListener("click", onClick);
-    return () => { cancelAnimationFrame(raf); clearInterval(flap); clearTimeout(idle); removeEventListener("scroll", onScroll); removeEventListener("resize", onScroll); hit.removeEventListener("click", onClick); };
+        if (current >= 0) {
+          const py = perches[current].y;
+          if (py > top + h * 0.22 && py < top + h * 0.8) return current;
+        }
+        const mid = top + h * 0.5;
+        let best = 0;
+        for (let i = 1; i < perches.length; i++) if (Math.abs(perches[i].y - mid) < Math.abs(perches[best].y - mid)) best = i;
+        return best;
+      },
+      nearby: (perches, current) => {
+        const top = scrollY - tree.top, h = innerHeight;
+        return perches.map((p, i) => ({ p, i })).filter(({ p, i }) => i !== current && p.y > top + h * 0.15 && p.y < top + h * 0.85).map(({ i }) => i);
+      },
+      swoop: (x0, y0, x2, y2) => ({
+        x: Math.min(x0, x2) - (90 + Math.min(80, Math.abs(y2 - y0) * 0.08)) * k,
+        y: (y0 + y2) / 2 - 30 * k,
+      }),
+    });
+    return run.stop;
   }, [tree, frames]);
 
   if (!tree) return null;

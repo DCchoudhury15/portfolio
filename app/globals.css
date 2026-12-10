@@ -42,6 +42,8 @@ body { position: relative; overflow-x: clip; }
 .owl-hit { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
 .owl.flying .owl-hit { pointer-events: none; }
 .owl.on { opacity: 1; }
+/* On the blog the owl has no tree: it sits on titles and pictures, placed in page coordinates. */
+.blog-owl { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 6; pointer-events: none; }
 /* Keep the text clear of the tree and the owl, with the same space on both sides of it. On wide
    screens the tree's branches reach about 220px in from the right edge, so the content is centred
    in the part of the page left of the tree, and the nav and hero share its left edge. On phones and
