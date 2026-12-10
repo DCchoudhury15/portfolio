@@ -503,3 +503,10 @@ main.blog { padding-top: 120px; min-height: 70vh; }
 :root.lightbox-open, :root.lightbox-open body { overflow: hidden; }
 @media (max-width: 700px) { .lightbox-nav { display: none; } }
 @media (prefers-reduced-motion: reduce) { .lightbox, .lightbox-img, .lightbox-cap { animation: none !important; transition: none !important; } }
+
+/* Comments under a post (giscus, kept in GitHub Discussions). */
+.comments { padding-top: 8px; }
+.comments h2 { margin: 0 0 6px; font: 400 34px/1.1 var(--display); }
+.comments-note { margin: 0 0 18px; font-size: 14px; color: var(--muted); }
+.comments-box { min-height: 120px; }
+.comments-box iframe { color-scheme: dark; }

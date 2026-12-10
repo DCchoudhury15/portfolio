@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import ReadingBar from "@/components/blog/ReadingBar";
 import Lightbox from "@/components/blog/Lightbox";
 import OwnerLink from "@/components/blog/OwnerLink";
+import Comments from "@/components/blog/Comments";
 import { CATEGORIES, formatDate, getAllPosts, getNeighbours, getPost, tagSlug } from "@/lib/blog";
 import { renderPost } from "@/lib/mdx";
 
@@ -79,6 +80,8 @@ export default async function PostPage({ params }: Props) {
               {post.tags.map((t) => <li key={t}><Link href={`/blog/tag/${tagSlug(t)}`}>#{t}</Link></li>)}
             </ul>
           )}
+          {/* Drafts get no comments: nobody else can see them yet. */}
+          {!post.draft && <Comments slug={post.slug} />}
           <nav className="post-nav ui" aria-label="More posts">
             {older ? (
               <Link href={`/blog/${older.slug}`}><small>← Older</small>{older.title}</Link>

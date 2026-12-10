@@ -91,6 +91,7 @@ export default function Editor({ slug, initialFields, initialBlocks, cats, live 
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<string | null>(null); // which drop zone is uploading
+  const [linkBox, setLinkBox] = useState<{ blockId: string; start: number; end: number } | null>(null);
   const latest = useRef({ fields, blocks, staged });
   latest.current = { fields, blocks, staged };
   const snapshot = (v: { fields: PostFields; blocks: Block[] }) => JSON.stringify({ fields: v.fields, blocks: v.blocks });
@@ -183,6 +184,35 @@ export default function Editor({ slug, initialFields, initialBlocks, cats, live 
     rest[j] = { ...rest[j], media: [...keep, ...rest[j].media] };
     return rest;
   });
+
+  /* ---- links: select words, press Ctrl+K (or the link button), paste the address ---- */
+  const openLink = (blockId: string) => {
+    const ta = document.querySelector<HTMLTextAreaElement>(`[data-block="${blockId}"]`);
+    if (!ta) return;
+    setLinkBox({ blockId, start: ta.selectionStart, end: ta.selectionEnd });
+  };
+  const addLinkText = (url: string) => {
+    if (!linkBox) return;
+    let href = url.trim();
+    if (!href) return;
+    // "github.com/x" works too: anything that is not a site path, #part or mailto: gets https://
+    if (!/^(https?:\/\/|mailto:|\/|#)/i.test(href)) href = `https://${href}`;
+    const { blockId, start, end } = linkBox;
+    let selFrom = 0, selTo = 0;
+    updateBlock(blockId, (b) => {
+      const a = Math.min(start, b.text.length), z = Math.min(Math.max(end, a), b.text.length);
+      const words = b.text.slice(a, z) || "link text";
+      selFrom = a + 1; selTo = a + 1 + words.length;
+      return { ...b, text: `${b.text.slice(0, a)}[${words}](${href})${b.text.slice(z)}` };
+    });
+    setLinkBox(null);
+    // Back to the paragraph, with the link's words selected so they are easy to retype.
+    setTimeout(() => {
+      const ta = document.querySelector<HTMLTextAreaElement>(`[data-block="${blockId}"]`);
+      ta?.focus();
+      ta?.setSelectionRange(selFrom, selTo);
+    }, 20);
+  };
 
   /* ---- media ---- */
   const findMedia = (bs: Block[], mid: string) => {
@@ -323,6 +353,7 @@ export default function Editor({ slug, initialFields, initialBlocks, cats, live 
         Write in the middle. A blank line starts a new paragraph. Beside any paragraph, add a photo or video on the left or
         right; between paragraphs, add one in the middle. Photos, GIFs, videos and audio files upload from your computer; YouTube
         videos and Spotify songs, albums or playlists go in as a link. Drag anything to move it.
+        To make a link, select the words and press <code>Ctrl+K</code> (or the 🔗 button beside the paragraph).
         Markdown works: <code>## Heading</code>, <code>**bold**</code>, <code>*italic*</code>, <code>[link](https://…)</code>, <code>- list</code>, <code>&gt; quote</code>.
       </p>
 
@@ -354,8 +385,14 @@ export default function Editor({ slug, initialFields, initialBlocks, cats, live 
                   className={/^#{1,3} /.test(b.text) ? "heading" : /^\s*(<|```)/.test(b.text) ? "code" : ""}
                   onChange={(e) => updateBlock(b.id, (x) => ({ ...x, text: e.target.value }))}
                   onBlur={() => splitBlock(b.id)}
+                  onKeyDown={(e) => {
+                    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openLink(b.id); }
+                  }}
                 />
                 <button type="button" className="ed-del ui" title="Delete this paragraph" onClick={() => removeBlock(b.id)}>×</button>
+                {/* mouse-down is cancelled so the selected words stay selected */}
+                <button type="button" className="ed-link ui" title="Make the selected words a link (Ctrl+K)" onMouseDown={(e) => e.preventDefault()} onClick={() => openLink(b.id)}>🔗</button>
+                {linkBox?.blockId === b.id && <LinkForm onAdd={addLinkText} onClose={() => setLinkBox(null)} />}
               </div>
             </div>
             <Inserter
@@ -378,6 +415,19 @@ export default function Editor({ slug, initialFields, initialBlocks, cats, live 
         ))}
       </div>
     </div>
+  );
+}
+
+/* The small box that asks for a link's address. */
+function LinkForm({ onAdd, onClose }: { onAdd: (url: string) => void; onClose: () => void }) {
+  const [url, setUrl] = useState("");
+  return (
+    <form className="ed-linkform ui" onSubmit={(e) => { e.preventDefault(); onAdd(url); }}>
+      <input autoFocus value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Paste the link, e.g. https://github.com/…"
+        onKeyDown={(e) => { if (e.key === "Escape") onClose(); }} />
+      <button type="submit">Add link</button>
+      <button type="button" onClick={onClose} aria-label="Cancel">×</button>
+    </form>
   );
 }
 

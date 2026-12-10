@@ -134,3 +134,12 @@
 .ed-missing { display: grid; place-items: center; min-height: 120px; padding: 12px; border-radius: 8px; border: 1px dashed rgba(236,228,214,.25); color: var(--muted); font-size: 12.5px; text-align: center; }
 .ed-signin .ed-btn { margin-top: 22px; }
 .blog-head form { margin-top: 16px; }
+
+.ed-link { position: absolute; right: -30px; top: 38px; width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: rgba(11,10,13,.7); font-size: 11px; line-height: 1; cursor: pointer; opacity: 0; transition: opacity .2s; }
+.ed-block:hover .ed-link, .ed-link:focus-visible { opacity: 1; }
+.ed-link:hover { border-color: var(--c); }
+.ed-linkform { display: flex; gap: 6px; padding: 8px; border-radius: 10px; border: 1px solid var(--c); background: rgba(14,12,18,.95); }
+.ed-linkform input { flex: 1; min-width: 0; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line) !important; background: rgba(11,10,13,.6) !important; font: 13.5px/1.2 var(--ui) !important; }
+.ed-linkform button { appearance: none; cursor: pointer; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--text); font: 600 12.5px/1 var(--ui); }
+.ed-linkform button[type="submit"] { background: var(--c); border-color: var(--c); color: var(--gold-ink); }
+@media (max-width: 1199px) { .ed-link { right: 30px; top: -26px; opacity: 1; } }

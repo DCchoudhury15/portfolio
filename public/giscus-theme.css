@@ -1,0 +1,31 @@
+/* Colours for the comment box (giscus) so it matches the blog: giscus's see-through dark theme,
+   with the site's warm paper text, smoky greys and brass accent. */
+@import url("https://giscus.app/themes/transparent_dark.css");
+
+main {
+  --color-fg-default: #ece4d6;
+  --color-fg-muted: #9a919f;
+  --color-fg-subtle: #6f6874;
+  --color-canvas-overlay: #131118f2;
+  --color-border-default: rgba(236, 228, 214, 0.14);
+  --color-border-muted: rgba(236, 228, 214, 0.08);
+  --color-neutral-muted: rgba(236, 228, 214, 0.06);
+  --color-neutral-subtle: rgba(236, 228, 214, 0.08);
+  --color-accent-fg: #cfa24a;
+  --color-accent-emphasis: #cfa24a;
+  --color-accent-muted: rgba(207, 162, 74, 0.45);
+  --color-accent-subtle: rgba(207, 162, 74, 0.12);
+  --color-btn-text: #ece4d6;
+  --color-btn-bg: rgba(19, 17, 24, 0.8);
+  --color-btn-border: rgba(236, 228, 214, 0.14);
+  --color-btn-hover-bg: rgba(26, 23, 32, 0.9);
+  --color-btn-hover-border: #cfa24a;
+  --color-btn-primary-text: #1a1306;
+  --color-btn-primary-bg: #cfa24a;
+  --color-btn-primary-hover-bg: #ddb35e;
+  --color-btn-primary-selected-bg: #cfa24a;
+  --color-btn-primary-disabled-text: rgba(26, 19, 6, 0.6);
+  --color-btn-primary-disabled-bg: rgba(207, 162, 74, 0.45);
+  --color-scale-gray-7: rgba(236, 228, 214, 0.1);
+  --color-scale-blue-8: rgba(207, 162, 74, 0.25);
+}
