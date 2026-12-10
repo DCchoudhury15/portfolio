@@ -24,7 +24,7 @@ export default function VisitorCount({ className = "" }: { className?: string })
   return (
     <p className={`visitors ui ${className}`}>
       <span className="visitors-dot" aria-hidden="true" />
-      {n.toLocaleString("en-IN")} {n === 1 ? "person has" : "people have"} visited
+      <strong>{n.toLocaleString("en-IN")}</strong> {n === 1 ? "person has" : "people have"} visited this site
     </p>
   );
 }

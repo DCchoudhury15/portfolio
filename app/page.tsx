@@ -177,7 +177,7 @@ export default async function Home() {
           The stars behind this page are the real sky over Jabalpur on the night I was born.
           The paintings are by Van Gogh, Whistler, Atkinson Grimshaw and Caspar David Friedrich, all in the public domain.
         </p>
-        <VisitorCount className="wrap" />
+        <VisitorCount />
       </main>
     </>
   );
