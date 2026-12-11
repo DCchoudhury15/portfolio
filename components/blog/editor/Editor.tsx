@@ -99,7 +99,11 @@ export default function Editor({ slug, initialFields, initialBlocks, cats, live 
   const draftKey = `blog-draft:${slug}`;
 
   const color = cats.find((c) => c.id === fields.category)?.color ?? "#cfa24a";
-  const resolve = (src: string) => previews[src] ?? mediaPath(slug, src);
+  // Live, a draft's pictures are in the private drafts repo, so the editor shows them through a
+  // route only the signed-in owner can open (it sends published pictures on to the site).
+  const resolve = (src: string) =>
+    previews[src] ??
+    (live && src.startsWith("./") ? `/api/blog-editor/media?slug=${slug}&name=${encodeURIComponent(src.slice(2))}` : mediaPath(slug, src));
 
   const save = useCallback(async () => {
     setStatus("saving");

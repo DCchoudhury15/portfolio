@@ -60,16 +60,25 @@ You never have to edit these files by hand. Open the editor at `/blog/write`:
    Homepage URL `https://divyanshuchoudhury.vercel.app`, callback URL
    `https://divyanshuchoudhury.vercel.app/api/blog-auth/callback`. Copy the Client ID and create a
    Client secret.
-2. **Token for saving.** Settings > Developer settings > Personal access tokens > Fine-grained tokens >
-   Generate new token. Repository access: only `DCchoudhury15/portfolio`. Permissions: Contents,
-   Read and write. Nothing else.
-3. **Session secret.** Run `openssl rand -base64 48` and copy the output.
-4. In Vercel, open the project > Settings > Environment Variables and add, for Production:
-   `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `BLOG_GITHUB_TOKEN` (the token from step 2) and
-   `SESSION_SECRET` (from step 3). Then redeploy.
+2. **Private repo for drafts.** Create a new **private** repo `DCchoudhury15/portfolio-drafts`, with
+   "Add a README file" ticked (the editor needs one commit to build on).
+3. **Token for saving.** Settings > Developer settings > Personal access tokens > Fine-grained tokens >
+   Generate new token. Repository access: only `DCchoudhury15/portfolio` and
+   `DCchoudhury15/portfolio-drafts`. Permissions: Contents, Read and write. Nothing else.
+4. **Session secret.** Run `openssl rand -base64 48` and copy the output.
+5. In Vercel, open the project > Settings > Environment Variables and add, for Production:
+   `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `BLOG_GITHUB_TOKEN` (the token from step 3) and
+   `SESSION_SECRET` (from step 4). Then redeploy.
 
 Without all four the live editor stays off and `/blog/write` is a 404. The sign-in itself asks GitHub
-for no access to your repos; only the token from step 2 can write, and only to this repo.
+for no access to your repos; only the token from step 3 can write, and only to these two repos.
+
+**Drafts stay private.** This repo is public (the comments need that), so drafts and their pictures
+are saved to the private `portfolio-drafts` repo instead (another name can be set with
+`BLOG_DRAFTS_REPO`). Publishing moves a post and its pictures into this repo in one commit;
+turning a post back into a draft moves them out again. New pictures go to the private repo first,
+and the editor shows a draft's pictures through `/api/blog-editor/media`, which only the
+signed-in owner can open.
 
 ## Layout
 
