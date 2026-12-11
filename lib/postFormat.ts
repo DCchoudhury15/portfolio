@@ -130,3 +130,57 @@ export function linkKind(url: string): "youtube" | "spotify" | undefined {
 export function slugify(title: string): string {
   return title.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60).replace(/-$/, "");
 }
+
+/* "Tidy" in the editor: fixes spacing in text written in one go, and makes every line of plain
+   text its own paragraph. Code blocks, media lines, links, inline code and web addresses are left
+   exactly as they are. Lists, quotes, headings and tables keep their line breaks. */
+const KEEP_LINES = /^\s*([-*+] |\d+[.)] |>|#{1,6} |\||<)/;
+// Pieces of a line that must not be touched: `inline code`, the (address) of a link, bare URLs.
+const PROTECT = /(`[^`]*`|\]\([^)]*\)|https?:\/\/[^\s)]+)/g;
+
+function tidyLine(line: string): string {
+  return line
+    .split(PROTECT)
+    .map((part, k) => {
+      if (k % 2 === 1) return part; // a protected piece
+      return part
+        .replace(/[ \t ]+/g, " ") // runs of spaces become one
+        .replace(/ +([,.;:!?%)\]])/g, "$1") // no space before , . ; : ! ? ) ]
+        .replace(/([([]) +/g, "$1") // no space after ( [
+        .replace(/([,;:!?])(?=[A-Za-z(])/g, "$1 ") // one space after , ; : ! ? before a word
+        .replace(/([a-z]{2,})\.(?=[A-Z](?:[a-z]|\s|$))/g, "$1. "); // "end.Next" and "end.I" get a space
+    })
+    .join("")
+    .trim();
+}
+
+export function tidyText(text: string): string {
+  const out: string[] = [];
+  let fence = false;
+  let prevPlain = false;
+  for (const raw of text.replace(/\r\n/g, "\n").split("\n")) {
+    if (/^\s*(```|~~~)/.test(raw)) {
+      fence = !fence;
+      out.push(raw.trimEnd());
+      prevPlain = false;
+      continue;
+    }
+    if (fence) { out.push(raw); continue; }
+    if (!raw.trim()) {
+      if (out.length && out[out.length - 1] !== "") out.push("");
+      prevPlain = false;
+      continue;
+    }
+    if (KEEP_LINES.test(raw)) {
+      out.push(raw.trimEnd().replace(/^(\s*)(.*)$/, (_, lead: string, rest: string) => lead + tidyLine(rest)));
+      prevPlain = false;
+      continue;
+    }
+    // Plain text right under plain text starts a new paragraph.
+    if (prevPlain) out.push("");
+    out.push(tidyLine(raw));
+    prevPlain = true;
+  }
+  while (out.length && out[out.length - 1] === "") out.pop();
+  return out.join("\n");
+}

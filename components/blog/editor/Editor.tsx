@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  linkKind, mediaPath, newId, splitParagraphs, spotifyEmbed, youtubeId,
+  linkKind, mediaPath, newId, splitParagraphs, spotifyEmbed, tidyText, youtubeId,
   type Block, type Media, type PostFields, type Side,
 } from "@/lib/postFormat";
 
@@ -168,6 +168,71 @@ export default function Editor({ slug, initialFields, initialBlocks, cats, live 
     return [...bs.slice(0, i), ...pieces, ...bs.slice(i + 1)];
   });
 
+  const focusBlock = (id: string, at: number) => setTimeout(() => {
+    const ta = document.querySelector<HTMLTextAreaElement>(`[data-block="${id}"]`);
+    ta?.focus();
+    ta?.setSelectionRange(at, at);
+  }, 30);
+
+  // Ctrl+Enter or the scissors button: cut the paragraph in two where the cursor is.
+  // Photos stay with the first half.
+  const splitAt = (id: string) => {
+    const ta = document.querySelector<HTMLTextAreaElement>(`[data-block="${id}"]`);
+    if (!ta) return;
+    const at = ta.selectionStart;
+    const nid = newId();
+    setBlocks((bs) => {
+      const i = bs.findIndex((b) => b.id === id);
+      const t = bs[i].text;
+      const first = { ...bs[i], text: t.slice(0, at).trimEnd() };
+      const second = { id: nid, text: t.slice(at).trimStart(), media: [] as Media[] };
+      return [...bs.slice(0, i), first, second, ...bs.slice(i + 1)];
+    });
+    focusBlock(nid, 0);
+  };
+
+  // Backspace at the very start of a paragraph: join it to the one above, like a word processor.
+  const joinWithPrevious = (id: string) => {
+    const i = blocks.findIndex((b) => b.id === id);
+    if (i < 1) return;
+    const prev = blocks[i - 1], cur = blocks[i];
+    const head = prev.text.trimEnd();
+    const tail = cur.text.trimStart();
+    const glue = head && tail ? " " : "";
+    const joined = { ...prev, text: head + glue + tail, media: [...prev.media, ...cur.media] };
+    setBlocks([...blocks.slice(0, i - 1), joined, ...blocks.slice(i + 1)]);
+    focusBlock(prev.id, head.length + glue.length);
+  };
+
+  // "Tidy text": fix spacing everywhere and make each line of plain text its own paragraph.
+  // The step before is kept so Undo can bring it back.
+  // Undo is offered only until the next edit, so it can never throw away newer writing.
+  const beforeTidy = useRef<Block[] | null>(null);
+  const tidied = useRef<Block[] | null>(null);
+  const tidyAll = () => {
+    const next: Block[] = [];
+    for (const b of blocks) {
+      const parts = splitParagraphs(tidyText(b.text));
+      if (!parts.length) { next.push({ ...b, text: "" }); continue; }
+      parts.forEach((t, k) => next.push({ id: k === 0 ? b.id : newId(), text: t, media: k === 0 ? b.media : [] }));
+    }
+    if (JSON.stringify(next.map((b) => b.text)) === JSON.stringify(blocks.map((b) => b.text))) {
+      setNote("Nothing to tidy: the spacing already looks right.");
+      return;
+    }
+    beforeTidy.current = blocks;
+    tidied.current = next;
+    const added = next.length - blocks.length;
+    setBlocks(next);
+    setNote(`Tidied the spacing${added > 0 ? ` and made ${added} new paragraph${added === 1 ? "" : "s"}` : ""}.`);
+  };
+  const undoTidy = () => {
+    if (!beforeTidy.current || blocks !== tidied.current) return;
+    setBlocks(beforeTidy.current);
+    beforeTidy.current = null;
+    setNote("");
+  };
+
   const addBlockAfter = (index: number) => setBlocks((bs) => {
     const nb = { id: newId(), text: "", media: [] };
     setTimeout(() => document.querySelector<HTMLTextAreaElement>(`[data-block="${nb.id}"]`)?.focus(), 30);
@@ -313,10 +378,17 @@ export default function Editor({ slug, initialFields, initialBlocks, cats, live 
         {(!live || !fields.draft) && (
           <a className="ed-btn" href={`/blog/${slug}`} target="_blank" rel="noopener">{live ? "View live ↗" : "Preview ↗"}</a>
         )}
+        <button className="ed-btn" type="button" onClick={tidyAll} title="Fix extra spaces and spaces before commas and full stops, and make every line its own paragraph">Tidy text</button>
         <button className="ed-btn primary" type="button" onClick={save}>Save</button>
       </div>
       {error && <p className="ed-error ui" role="alert">{error} <button type="button" onClick={() => setError("")}>×</button></p>}
-      {note && !error && <p className="ed-note ui" role="status">{note} <button type="button" onClick={() => setNote("")}>×</button></p>}
+      {note && !error && (
+        <p className="ed-note ui" role="status">
+          {note}
+          {beforeTidy.current && blocks === tidied.current && <button type="button" className="ed-undo" onClick={undoTidy}>Undo</button>}
+          <button type="button" onClick={() => { setNote(""); beforeTidy.current = null; }}>×</button>
+        </p>
+      )}
 
       <section className="ed-meta">
         <div className="ed-cats ui" role="radiogroup" aria-label="Topic">
@@ -330,7 +402,10 @@ export default function Editor({ slug, initialFields, initialBlocks, cats, live 
         <AutoText className="ed-summary" value={fields.summary} placeholder="One line about the post. It shows on the list page and when the link is shared." onChange={(e) => setField("summary", e.target.value.replace(/\n/g, " "))} />
         <div className="ed-row ui">
           <label>Date <input type="date" value={fields.date} onChange={(e) => setField("date", e.target.value)} /></label>
-          <label className="grow">Tags <input value={fields.tags.join(", ")} placeholder="linux, docker, guitar" onChange={(e) => setField("tags", e.target.value.split(",").map((t) => t.trimStart()))} /></label>
+          <div className="grow ed-field">
+            <span>Tags</span>
+            <TagInput tags={fields.tags} onChange={(t) => setField("tags", t)} />
+          </div>
         </div>
         <div className="ed-cover ui">
           {fields.cover ? (
@@ -353,7 +428,9 @@ export default function Editor({ slug, initialFields, initialBlocks, cats, live 
         Write in the middle. A blank line starts a new paragraph. Beside any paragraph, add a photo or video on the left or
         right; between paragraphs, add one in the middle. Photos, GIFs, videos and audio files upload from your computer; YouTube
         videos and Spotify songs, albums or playlists go in as a link. Drag anything to move it.
-        To make a link, select the words and press <code>Ctrl+K</code> (or the 🔗 button beside the paragraph).
+        You can write everything in one go: press <code>Ctrl+Enter</code> (or ✂) to cut a paragraph in two where the cursor is,
+        <code>Backspace</code> at the start of a paragraph to join it to the one above, and <b>Tidy text</b> at the top to fix
+        extra spaces and make every line its own paragraph. To make a link, select the words and press <code>Ctrl+K</code> (or the 🔗 button beside the paragraph).
         Markdown works: <code>## Heading</code>, <code>**bold**</code>, <code>*italic*</code>, <code>[link](https://…)</code>, <code>- list</code>, <code>&gt; quote</code>.
       </p>
 
@@ -386,12 +463,16 @@ export default function Editor({ slug, initialFields, initialBlocks, cats, live 
                   onChange={(e) => updateBlock(b.id, (x) => ({ ...x, text: e.target.value }))}
                   onBlur={() => splitBlock(b.id)}
                   onKeyDown={(e) => {
+                    const ta = e.currentTarget;
                     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openLink(b.id); }
+                    else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); splitAt(b.id); }
+                    else if (e.key === "Backspace" && i > 0 && ta.selectionStart === 0 && ta.selectionEnd === 0) { e.preventDefault(); joinWithPrevious(b.id); }
                   }}
                 />
                 <button type="button" className="ed-del ui" title="Delete this paragraph" onClick={() => removeBlock(b.id)}>×</button>
                 {/* mouse-down is cancelled so the selected words stay selected */}
                 <button type="button" className="ed-link ui" title="Make the selected words a link (Ctrl+K)" onMouseDown={(e) => e.preventDefault()} onClick={() => openLink(b.id)}>🔗</button>
+                <button type="button" className="ed-cut ui" title="Cut this paragraph in two where the cursor is (Ctrl+Enter)" onMouseDown={(e) => e.preventDefault()} onClick={() => splitAt(b.id)}>✂</button>
                 {linkBox?.blockId === b.id && <LinkForm onAdd={addLinkText} onClose={() => setLinkBox(null)} />}
               </div>
             </div>
@@ -414,6 +495,47 @@ export default function Editor({ slug, initialFields, initialBlocks, cats, live 
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+/* Tags as chips: type a word and press Enter, Space or a comma to add it; × or Backspace removes one.
+   Pasting "linux, docker guitar" adds all three. */
+function TagInput({ tags, onChange }: { tags: string[]; onChange: (tags: string[]) => void }) {
+  const [text, setText] = useState("");
+  const add = (raw: string) => {
+    const words = raw.split(/[\s,]+/).map((w) => w.replace(/^#/, "").trim()).filter(Boolean);
+    const next = [...tags];
+    for (const w of words) if (!next.some((t) => t.toLowerCase() === w.toLowerCase())) next.push(w);
+    if (next.length !== tags.length) onChange(next);
+  };
+  return (
+    <div className="ed-tags" onClick={(e) => (e.currentTarget.querySelector("input") as HTMLInputElement | null)?.focus()}>
+      {tags.map((t) => (
+        <span key={t} className="ed-tag ui">
+          #{t}
+          <button type="button" aria-label={`Remove tag ${t}`} onClick={() => onChange(tags.filter((x) => x !== t))}>×</button>
+        </span>
+      ))}
+      <input
+        value={text}
+        placeholder={tags.length ? "add another" : "linux, docker, guitar"}
+        aria-label="Add a tag"
+        onChange={(e) => {
+          const v = e.target.value;
+          // A space or comma ends the tag being typed (this also handles pasted lists).
+          if (/[\s,]/.test(v)) {
+            const cut = Math.max(v.lastIndexOf(" "), v.lastIndexOf(","));
+            add(v.slice(0, cut));
+            setText(v.slice(cut + 1));
+          } else setText(v);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") { e.preventDefault(); add(text); setText(""); }
+          else if (e.key === "Backspace" && !text && tags.length) onChange(tags.slice(0, -1));
+        }}
+        onBlur={() => { if (text.trim()) { add(text); setText(""); } }}
+      />
     </div>
   );
 }
