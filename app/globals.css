@@ -517,3 +517,11 @@ main.blog { padding-top: 120px; min-height: 70vh; }
 .visitors-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 10px var(--gold); animation: visitors-pulse 2.6s ease-in-out infinite; }
 @keyframes visitors-pulse { 50% { opacity: .35; box-shadow: 0 0 2px var(--gold); } }
 @media (prefers-reduced-motion: reduce) { .visitors-dot { animation: none; } }
+
+/* Buy me a coffee */
+.coffee { display: flex; flex-direction: column; align-items: center; gap: 12px; margin-top: 28px; text-align: center; }
+.post-end .coffee { margin-top: 0; }
+.coffee-note { margin: 0; font-size: 15px; color: var(--muted); }
+.coffee-link { display: inline-flex; align-items: center; gap: 9px; padding: 10px 20px; border-radius: 999px; background: var(--gold); color: var(--gold-ink); font-size: 15px; font-weight: 600; text-decoration: none; box-shadow: 0 0 28px rgba(207, 162, 74, .22); transition: transform .15s ease, box-shadow .15s ease; }
+.coffee-link:hover { transform: translateY(-1px); box-shadow: 0 0 36px rgba(207, 162, 74, .38); }
+@media (prefers-reduced-motion: reduce) { .coffee-link { transition: none; } .coffee-link:hover { transform: none; } }

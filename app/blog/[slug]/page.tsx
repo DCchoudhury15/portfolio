@@ -6,6 +6,7 @@ import ReadingBar from "@/components/blog/ReadingBar";
 import Lightbox from "@/components/blog/Lightbox";
 import OwnerLink from "@/components/blog/OwnerLink";
 import Comments from "@/components/blog/Comments";
+import CoffeeLink from "@/components/CoffeeLink";
 import { CATEGORIES, formatDate, getAllPosts, getNeighbours, getPost, tagSlug } from "@/lib/blog";
 import { renderPost } from "@/lib/mdx";
 
@@ -82,6 +83,7 @@ export default async function PostPage({ params }: Props) {
           )}
           {/* Drafts get no comments: nobody else can see them yet. */}
           {!post.draft && <Comments slug={post.slug} />}
+          {!post.draft && <CoffeeLink note="Liked this post? You can buy me a coffee." />}
           <nav className="post-nav ui" aria-label="More posts">
             {older ? (
               <Link href={`/blog/${older.slug}`}><small>← Older</small>{older.title}</Link>

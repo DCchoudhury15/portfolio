@@ -9,6 +9,7 @@ import Socials, { Icon } from "@/components/Socials";
 import { about, gsoc, mergedPrsUrl, profile, projects, rig } from "@/lib/content";
 import { contributions } from "@/lib/contributions";
 import VisitorCount from "@/components/VisitorCount";
+import CoffeeLink from "@/components/CoffeeLink";
 
 const ext = { target: "_blank", rel: "noopener" } as const;
 
@@ -178,7 +179,7 @@ export default async function Home() {
           The paintings are by Van Gogh, Whistler, Atkinson Grimshaw and Caspar David Friedrich, all in the public domain.
         </p>
         {/* In the same column as the rest of the page, which leaves room for the tree on the right. */}
-        <div className="wrap"><VisitorCount /></div>
+        <div className="wrap"><CoffeeLink /><VisitorCount /></div>
       </main>
     </>
   );
