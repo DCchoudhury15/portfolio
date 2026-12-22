@@ -93,6 +93,8 @@ content/blog/             the posts
 lib/content.ts            every piece of text on the site
 lib/lightshow.ts          WebGL light-show shader
 lib/sky.json              precomputed birth-night sky (scripts/build-sky.mjs)
+lib/owl3d.ts              draws the owl; lib/owlRunner.ts is what it does
+public/owl.bin            the owl's feathers and shape, made by scripts/build-owl.mjs
 components/               nav, hero, sleeves, night sky, top artists
 ```
 

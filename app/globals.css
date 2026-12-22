@@ -37,10 +37,11 @@ body { position: relative; overflow-x: clip; }
 .owl-tree .tree-art { position: absolute; inset: 0; }
 .owl-tree canvas { position: absolute; left: 0; display: block; }
 .owl-tree .band { transform-origin: 100% 0; will-change: transform; }
-.owl { position: absolute; left: 0; top: 0; z-index: 3; opacity: 0; transition: opacity .6s; will-change: transform; }
-.owl img { display: block; max-width: none; transform-origin: 50% 98%; filter: drop-shadow(0 5px 10px rgba(0,0,0,.55)); }
-.owl-hit { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
-.owl.flying .owl-hit { pointer-events: none; }
+/* A point at the owl's feet; its canvas and its button hang from it. */
+.owl { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 3; opacity: 0; transition: opacity .8s; will-change: transform; }
+.owl canvas { position: absolute; display: block; max-width: none; pointer-events: none; }
+.owl-hit { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: none; -webkit-tap-highlight-color: transparent; }
+.owl.on:not(.flying) .owl-hit { pointer-events: auto; }
 .owl.on { opacity: 1; }
 /* On the blog the owl has no tree: it sits on titles and pictures, placed in page coordinates. */
 .blog-owl { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 6; pointer-events: none; }
