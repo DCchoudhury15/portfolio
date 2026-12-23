@@ -4,14 +4,17 @@
 // Thousands of short strokes, each carrying the colour of the paint where it starts, then flow
 // along those directions and leave trails that slowly melt back into the painting.
 
+import { breather } from "@/lib/breathe";
+
 type Field = { cols: number; rows: number; cell: number; dx: Float32Array; dy: Float32Array };
 
 /** Stroke direction at every cell of a coarse grid over the painting. */
-function strokeField(px: Uint8ClampedArray, w: number, h: number, cell: number): Field {
+async function strokeField(px: Uint8ClampedArray, w: number, h: number, cell: number): Promise<Field> {
+  const breathe = breather();
   const cols = Math.ceil(w / cell), rows = Math.ceil(h / cell);
   // Brightness, averaged into cells.
   const lum = new Float32Array(cols * rows), count = new Float32Array(cols * rows);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+  for (let y = 0; y < h; y++, await breathe()) for (let x = 0; x < w; x++) {
     const o = (y * w + x) * 4, c = Math.floor(y / cell) * cols + Math.floor(x / cell);
     lum[c] += 0.3 * px[o] + 0.59 * px[o + 1] + 0.11 * px[o + 2]; count[c]++;
   }
@@ -19,16 +22,16 @@ function strokeField(px: Uint8ClampedArray, w: number, h: number, cell: number):
   // Structure tensor from Sobel gradients.
   const at = (x: number, y: number) => lum[Math.min(rows - 1, Math.max(0, y)) * cols + Math.min(cols - 1, Math.max(0, x))];
   let jxx = new Float32Array(cols * rows), jyy = new Float32Array(cols * rows), jxy = new Float32Array(cols * rows);
-  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+  for (let y = 0; y < rows; y++, await breathe()) for (let x = 0; x < cols; x++) {
     const gx = at(x + 1, y - 1) + 2 * at(x + 1, y) + at(x + 1, y + 1) - at(x - 1, y - 1) - 2 * at(x - 1, y) - at(x - 1, y + 1);
     const gy = at(x - 1, y + 1) + 2 * at(x, y + 1) + at(x + 1, y + 1) - at(x - 1, y - 1) - 2 * at(x, y - 1) - at(x + 1, y - 1);
     const i = y * cols + x;
     jxx[i] = gx * gx; jyy[i] = gy * gy; jxy[i] = gx * gy;
   }
   // Smooth the tensor so neighbouring strokes agree and the flow follows the larger swirls.
-  const blur = (a: Float32Array) => {
+  const blur = async (a: Float32Array) => {
     const out = new Float32Array(a.length), r = 2;
-    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+    for (let y = 0; y < rows; y++, await breathe()) for (let x = 0; x < cols; x++) {
       let s = 0, n = 0;
       for (let j = -r; j <= r; j++) for (let k = -r; k <= r; k++) {
         const yy = y + j, xx = x + k;
@@ -38,7 +41,7 @@ function strokeField(px: Uint8ClampedArray, w: number, h: number, cell: number):
     }
     return out;
   };
-  for (let pass = 0; pass < 3; pass++) { jxx = blur(jxx); jyy = blur(jyy); jxy = blur(jxy); }
+  for (let pass = 0; pass < 3; pass++) { jxx = await blur(jxx); jyy = await blur(jyy); jxy = await blur(jxy); }
   const dx = new Float32Array(cols * rows), dy = new Float32Array(cols * rows);
   for (let i = 0; i < dx.length; i++) {
     // The gradient's direction, turned a quarter turn: along the stroke.
@@ -63,6 +66,7 @@ const STROKE_VERT = `attribute vec2 aPos; attribute vec3 aCol; uniform vec2 uSiz
 void main(){ vCol = aCol; gl_Position = vec4(aPos.x / uSize.x * 2.0 - 1.0, 1.0 - aPos.y / uSize.y * 2.0, 0.0, 1.0); }`;
 const STROKE_FRAG = `precision mediump float; varying vec3 vCol; void main(){ gl_FragColor = vec4(vCol, 0.95); }`;
 
+/** Starts building a program. The browser does that in the background; built() waits for it. */
 function program(gl: WebGLRenderingContext, vert: string, frag: string) {
   const prog = gl.createProgram()!;
   for (const [type, src] of [[gl.VERTEX_SHADER, vert], [gl.FRAGMENT_SHADER, frag]] as const) {
@@ -70,22 +74,35 @@ function program(gl: WebGLRenderingContext, vert: string, frag: string) {
     gl.shaderSource(sh, src); gl.compileShader(sh); gl.attachShader(prog, sh);
   }
   gl.linkProgram(prog);
-  return gl.getProgramParameter(prog, gl.LINK_STATUS) ? prog : null;
+  return prog;
+}
+async function built(gl: WebGLRenderingContext, progs: WebGLProgram[]) {
+  const quick = gl.getExtension("KHR_parallel_shader_compile");
+  for (const p of progs) while (quick && !gl.isContextLost() && !gl.getProgramParameter(p, quick.COMPLETION_STATUS_KHR)) await new Promise((r) => setTimeout(r, 24));
+  return progs.every((p) => gl.getProgramParameter(p, gl.LINK_STATUS));
 }
 
 /**
  * Starts the moving painting on a canvas. Everything is drawn by the GPU: each step fades the
  * canvas a little back towards the painting, then draws every moving stroke in one call.
- * Returns a stop function, or null without WebGL.
+ * Getting ready happens in small steps, so scrolling stays smooth; onReady is called when the
+ * painting is on the canvas (never without WebGL). Returns a stop function.
  */
 export function flowPainting(canvas: HTMLCanvasElement, img: HTMLImageElement, focus: [number, number], speed: number, onReady: () => void, vivid = 1) {
+  let gone = false, stop = () => {};
+  startPainting(canvas, img, focus, speed, onReady, vivid, () => gone).then((s) => { if (gone) s?.(); else if (s) stop = s; }).catch(() => {}); // then the plain picture stays
+  return () => { gone = true; stop(); };
+}
+
+async function startPainting(canvas: HTMLCanvasElement, img: HTMLImageElement, focus: [number, number], speed: number, onReady: () => void, vivid: number, gone: () => boolean) {
   // Weaker strokes (vivid below 1) leave more of the painting clear: fewer of them, thinner,
   // closer to the paint's own colour, and quicker to melt away.
   const gain = 1 + 0.12 * vivid, strokeWidth = WIDTH * (0.7 + 0.3 * vivid), fadeRate = FADE / (0.45 + 0.55 * vivid);
   const gl = canvas.getContext("webgl", { alpha: false, antialias: true, preserveDrawingBuffer: true });
   if (!gl) return null;
   const fade = program(gl, FADE_VERT, FADE_FRAG), strokes = program(gl, STROKE_VERT, STROKE_FRAG);
-  if (!fade || !strokes) return null;
+  await img.decode().catch(() => {});
+  if (!(await built(gl, [fade, strokes])) || gone()) return null;
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const base = document.createElement("canvas");
   const bctx = base.getContext("2d", { willReadFrequently: true })!;
@@ -150,18 +167,20 @@ export function flowPainting(canvas: HTMLCanvasElement, img: HTMLImageElement, f
   // pixel per CSS pixel at most (and at most 1100 across): the paint is soft, and it keeps the work
   // small. Small ones, on phones, get up to two per CSS pixel (about 720 across at most), because a
   // phone screen has two or three pixels for each one and would show them blurred.
-  const fit = () => {
-    const box = canvas.getBoundingClientRect();
+  let turn = 0;
+  const fit = async () => {
+    const mine = ++turn, box = canvas.getBoundingClientRect();
     const long = Math.max(box.width, box.height, 1);
-    const k0 = Math.min(1100 / long, Math.max(1, Math.min(window.devicePixelRatio || 1, 2, 720 / long)));
-    dense = Math.max(1, k0);
-    w = canvas.width = base.width = Math.max(2, Math.round(box.width * k0));
-    h = canvas.height = base.height = Math.max(2, Math.round(box.height * k0));
-    const k = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+    const k0 = Math.min(1100 / long, Math.max(1, Math.min(window.devicePixelRatio || 1, 2, 720 / long))), k1 = Math.max(1, k0);
+    const nw = Math.max(2, Math.round(box.width * k0)), nh = Math.max(2, Math.round(box.height * k0));
+    base.width = nw; base.height = nh;
+    const k = Math.max(nw / img.naturalWidth, nh / img.naturalHeight);
     const dw = img.naturalWidth * k, dh = img.naturalHeight * k;
-    bctx.drawImage(img, (w - dw) * focus[0], (h - dh) * focus[1], dw, dh);
-    pixels = bctx.getImageData(0, 0, w, h).data;
-    field = strokeField(pixels, w, h, Math.round(4 * dense));
+    bctx.drawImage(img, (nw - dw) * focus[0], (nh - dh) * focus[1], dw, dh);
+    const px = bctx.getImageData(0, 0, nw, nh).data, found = await strokeField(px, nw, nh, Math.round(4 * k1));
+    if (mine !== turn || gone()) return; // the window has changed again in the meantime
+    // From here on everything happens at once, so the canvas never shows half a painting.
+    dense = k1; w = canvas.width = nw; h = canvas.height = nh; pixels = px; field = found;
     gl.viewport(0, 0, w, h);
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, base);
@@ -173,7 +192,8 @@ export function flowPainting(canvas: HTMLCanvasElement, img: HTMLImageElement, f
     gl.bufferData(gl.ARRAY_BUFFER, verts.byteLength, gl.DYNAMIC_DRAW);
     for (let i = 0; i < n; i++) { spawn(i); life[i] *= Math.random(); }
   };
-  fit();
+  await fit();
+  if (gone()) return null;
 
   let visible = true, raf = 0, ready = false, last = 0;
   const step = () => {

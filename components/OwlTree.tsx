@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { breather } from "@/lib/breathe";
+import { needleBox } from "@/lib/needles";
 import { hatchOwl, type Perch } from "@/lib/owlRunner";
 import OwlSpot from "@/components/OwlSpot";
 
 /**
- * A tall pine down the right side of the page, starting where the hero ends, and a white horned owl
+ * A tall pine down the right side of the page, starting under the hero, and a white horned owl
  * that lives in it. As you scroll, the owl flies down (or back up) to the branch nearest the middle of
  * the screen and perches there.
  *
@@ -17,6 +19,7 @@ import OwlSpot from "@/components/OwlSpot";
 
 const W = 220; // width of the tree strip, in CSS pixels
 const TX = W - 40; // centre of the trunk
+const TIP = 30; // room above the crown for the pointed tip
 const CROWN = 240; // height of the crown at the top
 const GAP = 235; // usual space between the branches the owl uses
 const PERCH_T = 0.5; // how far out along a branch the owl sits
@@ -41,14 +44,13 @@ function rng(seed: number) {
 /**
  * Paints a spruce like one seen against the night sky: a ragged, uneven outline of drooping,
  * clumpy branches that sag at the tips, a thin spire at the top, and needles in near-black
- * greens. The wood goes on one canvas and the needles on another (the needles sway). Returns
- * where the owl can perch, and the branches it sits on.
+ * greens. The wood goes on a canvas; the needles, which sway, are only collected, in three shades
+ * from dark to light. Returns where the owl can perch, and the branches it sits on.
  */
-function paintTree(wood: CanvasRenderingContext2D, ctx: CanvasRenderingContext2D, height: number) {
-  const r = rng(1729);
-  // Needles are collected into a few paths, one per shade, and stroked at the end: far faster
-  // than stroking each of the many thousand needles on its own.
-  const shades = [new Path2D(), new Path2D(), new Path2D()];
+async function paintTree(wood: CanvasRenderingContext2D, needles: ReturnType<typeof needleBox>, full: number) {
+  const r = rng(1729), height = full - TIP, breathe = breather();
+  wood.translate(0, TIP);
+  const needle = (shade: number, x: number, y: number, toX: number, toY: number) => needles.add(shade, x, y + TIP, toX, toY + TIP);
   // The owl's branches, painted on their own over the needles so you can see what it stands on.
   const limbs: Limb[] = [];
 
@@ -67,8 +69,7 @@ function paintTree(wood: CanvasRenderingContext2D, ctx: CanvasRenderingContext2D
         const side = up ? -1 : 1;
         const na = a + side * (0.7 + r() * 0.8) + (r() - 0.5) * 0.4 + (up ? 0 : 0.25);
         const nl = (4 + r() * 6) * thick;
-        const path = shades[up ? 2 : n === 1 ? 1 : 0];
-        path.moveTo(px, py); path.lineTo(px + Math.cos(na) * nl, py + Math.sin(na) * nl);
+        needle(up ? 2 : n === 1 ? 1 : 0, px, py, px + Math.cos(na) * nl, py + Math.sin(na) * nl);
       }
     }
     return { x: px, y: py };
@@ -107,6 +108,16 @@ function paintTree(wood: CanvasRenderingContext2D, ctx: CanvasRenderingContext2D
   wood.lineTo(TX - 10, height); wood.lineTo(TX - 9, CROWN + 300);
   wood.closePath(); wood.fill();
 
+  // The tip: one thin shoot, with needles that get shorter towards its end.
+  const q = rng(41);
+  needle(0, TX, 4, TX, 4 - TIP);
+  for (let y = 4; y > 3 - TIP; y -= 1.1) {
+    for (const side of [-1, 1]) {
+      const a = -Math.PI / 2 + side * (0.75 + q() * 0.5), l = 1.2 + (y + TIP) * 0.27 * (0.7 + 0.6 * q());
+      needle(1, TX, y, TX + Math.cos(a) * l, y + Math.sin(a) * l);
+    }
+  }
+
   // The spire: a thin leader with small upturned tufts.
   for (let y = 2; y < 40; y += 5) {
     twig(TX, y, -Math.PI / 2 - 0.9 - r() * 0.4, 5 + y * 0.25, 0.3);
@@ -119,6 +130,7 @@ function paintTree(wood: CanvasRenderingContext2D, ctx: CanvasRenderingContext2D
   for (let y = CROWN + 90 + r() * 30; y < height - 150; y += GAP * (0.85 + 0.3 * r())) perchYs.push(y);
   const nearPerch = (y: number) => perchYs.some((p) => Math.abs(p - y) < 14);
   for (let y = 30; y < height - 10; y += 11 + r() * 16) {
+    await breathe();
     if (nearPerch(y)) continue;
     const cone = Math.min(1, y / (CROWN + 80));
     const roll = r();
@@ -135,13 +147,9 @@ function paintTree(wood: CanvasRenderingContext2D, ctx: CanvasRenderingContext2D
     branch(y, len, -1, true);
     const ang = Math.PI - 0.08, sag = 0.12, x0 = TX - 4;
     const y1 = y + Math.sin(ang) * len * PERCH_T + sag * len * PERCH_T * PERCH_T * 0.5, thick = limbWidth(PERCH_T);
-    perches.push({ x: x0 + Math.cos(ang) * len * PERCH_T, y: y1 - thick * 0.42, ledge: { thick, slope: Math.tan(Math.PI - ang) + sag * PERCH_T } });
+    perches.push({ x: x0 + Math.cos(ang) * len * PERCH_T, y: y1 - thick * 0.42 + TIP, ledge: { thick, slope: Math.tan(Math.PI - ang) + sag * PERCH_T } });
   }
-
-  // Needles, darkest first; the lighter shade only on top, where a little moonlight falls.
-  ctx.lineCap = "round"; ctx.lineWidth = 1.3;
-  ["#030403", "#040504", "#060907"].forEach((colour, i) => { ctx.strokeStyle = colour; ctx.stroke(shades[i]); });
-  return { perches, limbs };
+  return { perches, limbs: limbs.map((l) => l.map((p) => ({ x: p.x, y: p.y + TIP }))) };
 }
 
 type Limb = { x: number; y: number }[];
@@ -181,29 +189,33 @@ function paintLimb(pts: Limb, size: Size, dpr: number) {
   return c;
 }
 
-/** Cuts one painted layer into strips, so each strip of needles can sway on its own. */
-function strips(src: HTMLCanvasElement, cssWidth: number, cssHeight: number, dpr: number, sway: boolean) {
-  const bands: HTMLCanvasElement[] = [];
-  const w = src.width;
+/** Cuts one layer of the tree into strips, so each strip of needles can sway on its own. `show` gives
+    the canvas that has the layer from some height on, and the row of that canvas where it starts. */
+function* strips(name: "wood" | "band", cssWidth: number, cssHeight: number, dpr: number, show: (from: number) => [canvas: HTMLCanvasElement, row: number]) {
+  const w = Math.round(cssWidth * dpr), more = EDGE(dpr);
   for (let y = 0; y < cssHeight; y += BAND) {
-    const hCss = Math.min(BAND, cssHeight - y), sy = Math.round(y * dpr), h = Math.round(hCss * dpr);
+    const hCss = Math.min(BAND, cssHeight - y), h = Math.round(hCss * dpr);
     const c = document.createElement("canvas");
     c.width = w; c.height = h;
-    const ctx = c.getContext("2d")!;
+    const ctx = c.getContext("2d")!, [src, row] = show(Math.round(y * dpr) - more);
     // Drawn with a slight blur, so the needles read as soft clumps rather than sharp bristles. The
     // slice is a little taller than the strip, so the blur has real neighbours at its edges.
-    const m = Math.round(6 * dpr);
     if ("filter" in ctx) ctx.filter = `blur(${(0.9 * dpr).toFixed(1)}px)`;
-    ctx.drawImage(src, 0, sy - m, w, h + 2 * m, 0, -m, w, h + 2 * m);
+    ctx.drawImage(src, 0, row, w, h + 2 * more, 0, -more, w, h + 2 * more);
     ctx.filter = "none";
-    c.className = sway ? "band" : "wood";
+    // The longest needles end softly instead of being cut off at the edge of the canvas; in front of
+    // something bright that cut was a straight line.
+    const soft = ctx.createLinearGradient(0, 0, w * 0.13, 0);
+    soft.addColorStop(0, "transparent"); soft.addColorStop(1, "#000");
+    ctx.globalCompositeOperation = "destination-in"; ctx.fillStyle = soft; ctx.fillRect(0, 0, w, h);
+    c.className = name;
     c.dataset.y = String(y);
     c.dataset.i = String(y / BAND);
     Object.assign(c.style, { top: `${y}px`, width: `${cssWidth}px`, height: `${hCss}px` });
-    bands.push(c);
+    yield c;
   }
-  return bands;
 }
+const EDGE = (dpr: number) => Math.round(6 * dpr);
 
 export default function OwlTree() {
   const [tree, setTree] = useState<{ top: number; height: number; size: Size; strips: HTMLCanvasElement[]; perches: Perch[] } | null>(null);
@@ -251,34 +263,37 @@ export default function OwlTree() {
   useEffect(() => {
     const main = document.querySelector("main"), hero = document.querySelector(".hero");
     if (!main) return;
-    let last = "";
-    const build = () => {
+    let last = "", gone = false;
+    const build = async () => {
       const size = innerWidth < 1100 ? SMALL : WIDE;
       const top = Math.round(hero ? hero.getBoundingClientRect().bottom + scrollY : 0);
       const height = Math.round(main.getBoundingClientRect().bottom + scrollY) - top;
       if (height < 400 || `${top}:${height}:${size.k}` === last) return;
       last = `${top}:${height}:${size.k}`;
-      // Paint at full size, scaled down to fit the strip, sharp on high-density screens.
-      const dpr = Math.min(2, devicePixelRatio || 1);
-      const width = Math.round(W * size.k);
-      const layer = () => {
-        const c = document.createElement("canvas");
-        c.width = Math.round(width * dpr); c.height = Math.round(height * dpr);
-        const ctx = c.getContext("2d")!;
-        ctx.scale(size.k * dpr, size.k * dpr);
-        return { c, ctx };
+      // Paint at full size, scaled down to fit the strip, sharp on high-density screens. Short pauses
+      // let the page draw in between. When it has got another length by then, a newer tree is on its way.
+      const key = last, dpr = Math.min(2, devicePixelRatio || 1), width = Math.round(W * size.k), scale = size.k * dpr;
+      const wood = document.createElement("canvas"), ctx = wood.getContext("2d")!, needles = needleBox();
+      wood.width = Math.round(width * dpr); wood.height = Math.round(height * dpr);
+      ctx.scale(scale, scale);
+      const { perches: spots, limbs } = await paintTree(ctx, needles, height / size.k);
+      if (gone || key !== last) return;
+      const brush = needles.brush(wood.width, Math.round(BAND * dpr) + 2 * EDGE(dpr), scale), art: HTMLCanvasElement[] = [];
+      const pieces = function* () {
+        yield* strips("wood", width, height, dpr, (from) => [wood, from]);
+        yield* strips("band", width, height, dpr, (from) => [brush(from), 0]);
+        for (const l of limbs) yield paintLimb(l, size, dpr);
       };
-      const wood = layer(), needles = layer();
-      const { perches: spots, limbs } = paintTree(wood.ctx, needles.ctx, height / size.k);
+      const breathe = breather();
+      for (const piece of pieces()) { art.push(piece); await breathe(); if (gone || key !== last) return; }
       const perches = spots.map((p) => ({ x: p.x * size.k, y: p.y * size.k, ledge: p.ledge && { thick: p.ledge.thick * size.k, slope: p.ledge.slope } }));
-      const art = [...strips(wood.c, width, height, dpr, false), ...strips(needles.c, width, height, dpr, true), ...limbs.map((l) => paintLimb(l, size, dpr))];
       setTree({ top, height, size, strips: art, perches });
     };
     build();
     const ro = new ResizeObserver(build);
     ro.observe(main);
     addEventListener("resize", build);
-    return () => { ro.disconnect(); removeEventListener("resize", build); };
+    return () => { gone = true; ro.disconnect(); removeEventListener("resize", build); };
   }, []);
 
   // The owl lives on the branches: it stays put while its branch is comfortably on screen,
