@@ -33,7 +33,8 @@ a { color: inherit; }
    box and cuts off anything past the screen edge (the owl's frame on the outermost branches), so a
    phone never widens the page to fit it. */
 body { position: relative; overflow-x: clip; }
-.owl-tree { position: absolute; top: 0; right: 0; width: 220px; z-index: 1; pointer-events: none; overflow: visible; }
+/* overflow-anchor: when something above changes its height, the browser must keep your place by the text and not by the tree. */
+.owl-tree { overflow-anchor: none; position: absolute; top: 0; right: 0; width: 220px; z-index: 1; pointer-events: none; overflow: visible; }
 .owl-tree .tree-art { position: absolute; inset: 0; }
 .owl-tree canvas { position: absolute; left: 0; display: block; }
 .owl-tree .band { transform-origin: 100% 0; will-change: transform; }
@@ -55,11 +56,13 @@ body { position: relative; overflow-x: clip; }
   main .wrap { padding-right: calc(var(--side) + 220px); }
 }
 @media (max-width: 1099px) { main .wrap { padding-right: 92px; } main .sessions, main .repeat { margin-right: 0; } }
-.sky-note { margin: 0 auto; padding-block: 8px 0; text-align: center; font: italic 400 15px/1.5 var(--body); color: var(--muted); opacity: .8; }
+/* The last words of the page lie over the cliffs: a soft shadow keeps them readable there, and the small print is a lighter smoke. */
+.sky-note, .listening, .contact > p { text-shadow: 0 1px 2px rgba(0, 0, 0, .95), 0 0 8px rgba(0, 0, 0, .7), 0 0 16px rgba(0, 0, 0, .7); }
+.sky-note { margin: 0 auto; padding-block: 8px 0; text-align: center; font: italic 400 15px/1.5 var(--body); color: #d6ced6; text-wrap: balance; }
 
 /* ---------- Nav ---------- */
 .nav { position: fixed; top: 0; left: 0; right: 0; z-index: 50; padding-top: env(safe-area-inset-top, 0px); transition: background .3s, border-color .3s; border-bottom: 1px solid transparent; }
-.nav.solid { background: linear-gradient(180deg, rgba(11, 10, 13, .92), rgba(11, 10, 13, .7) 60%, rgba(11, 10, 13, 0)); }
+.nav.solid { background: linear-gradient(180deg, rgba(11, 10, 13, .92), rgba(11, 10, 13, .7) 60%, rgba(11, 10, 13, 0)) padding-box; }
 .nav .wrap { display: flex; align-items: center; justify-content: space-between; gap: 20px; height: 64px; }
 .mono { font: 400 22px/1 var(--display); text-decoration: none; letter-spacing: .02em; }
 .mono span { color: var(--gold); }
@@ -96,6 +99,30 @@ body { position: relative; overflow-x: clip; }
 .btn.primary:hover { transform: translateY(-2px); background: #dbb05a; }
 .btn.ghost { border-color: rgba(236,228,214,.3); color: var(--text); background: rgba(11,10,13,.25); backdrop-filter: blur(6px); }
 .btn.ghost:hover { border-color: var(--text); }
+
+/* ---------- The Marble Rocks behind the end of the page ---------- */
+/* Only a little open water under the last line: the rocks themselves are a background (lib/river.ts by night, lib/lear.ts by day).
+   A large window gets more of it, so the Moon finds a free place between the lines, low over the water. */
+.river-end { position: relative; height: max(clamp(96px, 16vh, 180px), 20vh + 6.2vw - 125px); pointer-events: none; }
+body:has(.river-end) { padding-bottom: 0; } /* so the tree and the water reach the very end */
+@media (scripting: none) { .river-end { height: 48px; } }
+.wrap:has(+ .river-end) .visitors { margin-bottom: 0; } /* the open water is room enough */
+/* When they cannot be drawn, the painting is a still picture, in the same place. --wide: the painting's own width, as in lib/lear.ts. */
+.rocks-still .river-end::before { --wide: max(64vw, min(100vw, 110vh)); content: ""; position: absolute; z-index: -1; left: 0; bottom: 0; width: 100%; height: min(160vh, 1.339 * var(--wide)); opacity: .4; background: url("/gorge/lear-2048.webp") left calc(48vw - .78 * var(--wide)) bottom calc(-.032 * var(--wide)) / calc(1.6 * var(--wide)) auto no-repeat; -webkit-mask-image: linear-gradient(transparent, #000 45%); mask-image: linear-gradient(transparent, #000 45%); }
+/* The "i" in the corner: where the pictures come from. */
+.river-end .wrap { position: absolute; left: 0; right: 0; bottom: 20px; }
+.credits { position: relative; z-index: 4; width: fit-content; pointer-events: auto; }
+.credits summary { position: relative; display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid rgba(236, 228, 214, .45); border-radius: 50%; background: rgba(14, 13, 18, .55); color: var(--text); font: italic 500 17px/1 var(--body); cursor: pointer; list-style: none; user-select: none; -webkit-tap-highlight-color: transparent; transition: color .2s, border-color .2s; }
+.credits summary::-webkit-details-marker { display: none; }
+.credits summary::after { content: ""; position: absolute; inset: -9px; border-radius: 50%; } /* easier to hit with a finger */
+.credits summary:hover, .credits[open] summary { color: var(--gold); border-color: var(--gold); }
+.credits summary:focus-visible { border-radius: 50%; }
+.credits > div { position: absolute; left: 0; bottom: calc(100% + 12px); width: min(410px, calc(100vw - 48px)); padding: 16px 20px 17px; border: 1px solid rgba(236, 228, 214, .16); border-radius: 14px; background: rgba(14, 13, 18, .92); backdrop-filter: blur(14px); box-shadow: 0 18px 50px rgba(0, 0, 0, .5); font: 400 16px/1.5 var(--body); }
+.credits p { margin: 0; }
+.credits p + p { margin-top: 9px; }
+.credits a { color: var(--gold); text-underline-offset: 3px; }
+@media (prefers-reduced-motion: no-preference) { .credits[open] > div { animation: credits-in .18s ease-out; } }
+@keyframes credits-in { from { opacity: 0; transform: translateY(6px); } }
 
 /* ---------- Sections ---------- */
 section.block { padding-block: 120px 0; }
@@ -184,7 +211,7 @@ main { overflow-x: clip; }
 .listening .side { margin-bottom: 0; }
 .listening .blend { margin-top: 22px; display: grid; justify-items: center; gap: 10px; }
 .listening .blend svg { width: 18px; height: 18px; fill: #1db954; }
-.listening .blend p { margin: 0; text-align: center; font: italic 400 15px/1.4 var(--body); color: var(--muted); }
+.listening .blend p { margin: 0; text-align: center; font: italic 400 15px/1.4 var(--body); color: #cfc6cf; }
 .listening h2 { margin: 0 0 12px; font: 400 clamp(28px, 3.4vw, 40px)/1.05 var(--display); letter-spacing: -.01em; }
 .repeat { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 18px; }
 .repeat a { display: grid; gap: 4px; text-decoration: none; }

@@ -2,6 +2,7 @@ import Nav from "@/components/Nav";
 import NightSky from "@/components/NightSky";
 import OwlTree from "@/components/OwlTree";
 import HeroPainting from "@/components/Hero";
+import RocksEnd from "@/components/RocksEnd";
 import Sleeve from "@/components/Sleeve";
 import TopArtists from "@/components/TopArtists";
 import CopyEmail from "@/components/CopyEmail";
@@ -174,12 +175,10 @@ export default async function Home() {
           )}
         </section>
 
-        <p className="sky-note wrap">
-          The stars behind this page are the real sky over Jabalpur on the night I was born.
-          The paintings are by Van Gogh, Whistler, Atkinson Grimshaw and Caspar David Friedrich, all in the public domain.
-        </p>
+        <p className="sky-note wrap">The stars behind this page are the real sky over Jabalpur on the night I was born.</p>
         {/* In the same column as the rest of the page, which leaves room for the tree on the right. */}
         <div className="wrap"><CoffeeLink /><VisitorCount /></div>
+        <RocksEnd />
       </main>
     </>
   );

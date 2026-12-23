@@ -1,8 +1,11 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import sky from "@/lib/sky.json";
-import { drawDeer, makeHerd, stepHerd } from "@/lib/deer";
+import { drawDeer, ledgeAt, makeCliffHerd, makeHerd, stepHerd } from "@/lib/deer";
+import { PHOTO } from "@/lib/gorge";
+import { openLear } from "@/lib/lear";
+import { openRiver, type PaintSky, type RiverNow } from "@/lib/river";
 
 /**
  * The real sky over Jabalpur at 9 pm on the night I was born, drawn like a long-exposure photo
@@ -15,6 +18,10 @@ import { drawDeer, makeHerd, stepHerd } from "@/lib/deer";
  * only when one of them changes. Scrolling tilts the view from high overhead down
  * to the horizon, and the pointer (or tilting a phone) moves it slightly. Hovering a star makes
  * it swell and sparkle.
+ *
+ * The home page ends at the Marble Rocks near Jabalpur, in place of the mountains. By night they are the
+ * real ones, drawn from a photo (lib/river.ts), and the sky turns until the Moon stands between them; by
+ * day they are Edward Lear's painting of 1882 (lib/lear.ts). The blog keeps the mountains.
  */
 
 type Body = { name: string; az: number; alt: number; mag: number };
@@ -76,7 +83,7 @@ function starColour(bv: number): [number, number, number] {
 // True when the pointer is over open sky: anywhere except text, links, buttons and pictures.
 const SOLID_TAGS = new Set(["P", "H1", "H2", "H3", "H4", "LI", "SPAN", "CODE", "SMALL", "B", "EM", "DT", "DD", "IMG", "svg", "path"]);
 const overOpenSky = (el: Element | null) =>
-  !!el && !SOLID_TAGS.has(el.tagName) && !el.closest(".nav, a, button, input, .sleeve, .menu");
+  !!el && !SOLID_TAGS.has(el.tagName) && !el.closest(".nav, a, button, input, .sleeve, .menu, .credits");
 
 // Atmosphere: stars fade and redden as they sink towards the horizon.
 const extinction = (alt: number) => Math.pow(10, -0.4 * 0.25 * (1 / Math.max(Math.sin(Math.max(alt, 0.5) * D), 0.05) - 1));
@@ -110,7 +117,7 @@ const FRAG = `
 precision highp float;
 uniform vec2 uOrigin; uniform float uS; uniform float uDpr; uniform float uH;
 uniform vec3 uF; uniform vec3 uR; uniform vec3 uUp;
-uniform vec2 uLat; uniform float uLst; uniform vec2 uCell; uniform vec3 uMoon; uniform vec3 uSun; uniform float uMoonVis;
+uniform vec2 uLat; uniform float uLst; uniform vec2 uCell; uniform vec3 uMoon; uniform vec3 uSun; uniform float uMoonVis; uniform float uBlue;
 const float D = 0.0174532925;
 const float TAU = 6.2831853;
 // The Moon is drawn about four times its real size, so it reads as the Moon and not a bright star.
@@ -147,12 +154,12 @@ void main(){
   vec3 v = 0.5*(1.0 + Z)*(kx*uR + ky*uUp) + Z*uF;
   float alt = asin(clamp(v.z, -1.0, 1.0))/D;
   vec3 col = vec3(6.0, 8.0, 16.0);
-  if (alt > -1.0) {
+  if (alt > -40.0) { // a little below the horizon the glow just goes on: water, rock or mountains lie over it
     // Sky glow: darkest overhead, a little lighter and warmer towards the horizon,
     // with a faint wash of light on the side where the Moon is.
     float low = exp(-max(alt, 0.0)/14.0);
     col += vec3(22.0*low + 10.0*low*low, 20.0*low + 6.0*low*low, 22.0*low);
-    float moon = max(0.0, dot(normalize(v.xy + 1e-6), normalize(uMoon.xy + 1e-6))) * (1.0 - min(alt, 60.0)/90.0) * smoothstep(-0.1, 0.15, uMoon.z);
+    float moon = max(0.0, dot(normalize(v.xy + 1e-6), normalize(uMoon.xy + 1e-6))) * (1.0 - clamp(alt, 0.0, 60.0)/90.0) * smoothstep(-0.1, 0.15, uMoon.z);
     col += vec3(6.0, 9.0, 16.0)*moon;
     // Where this pixel points among the stars, as far as the sky has turned.
     float sd = v.y*uLat.y + v.z*uLat.x;
@@ -169,7 +176,7 @@ void main(){
     // Thousands of stars too faint to name, crowding towards the Milky Way. Each cell of an
     // equal-area grid on the celestial sphere holds at most one, so they turn with the sky.
     vec2 cell = vec2(floor(fract(ra/TAU)*uCell.x), floor((sd + 1.0)/uCell.y));
-    if (hash(cell) < 0.18 + 1.4*min(1.0, m)) {
+    if (alt > 0.0 && hash(cell) < 0.18 + 1.4*min(1.0, m)) {
       float sra = (cell.x + 0.2 + 0.6*hash(cell + 17.3))/uCell.x*TAU;
       float ssd = (cell.y + 0.2 + 0.6*hash(cell + 41.9))*uCell.y - 1.0;
       float scd = sqrt(max(0.0, 1.0 - ssd*ssd));
@@ -184,7 +191,9 @@ void main(){
     float cm = dot(v, uMoon), ang = acos(clamp(cm, -1.0, 1.0));
     float moonExt = extinction(asin(clamp(uMoon.z, -1.0, 1.0))/D);
     float litShare = 0.5 - 0.5*dot(uMoon, uSun); // how much of the disc is lit
-    col += vec3(170.0, 180.0, 205.0)*(1.6*exp(-ang/(1.5*D)) + 0.75*exp(-ang/(5.0*D)) + 0.25*exp(-ang/(16.0*D)))*litShare*moonExt*uMoonVis;
+    // Between the rocks at the end of the home page the whole night is bluer.
+    col = mix(col, dot(col, vec3(0.30, 0.59, 0.11))*vec3(0.60, 0.92, 1.72), 0.8*uBlue);
+    col += mix(vec3(170.0, 180.0, 205.0), vec3(150.0, 173.0, 222.0), uBlue)*(1.6*exp(-ang/(1.5*D)) + mix(0.75, 0.95, uBlue)*exp(-ang/(5.0*D)) + 0.25*exp(-ang/(16.0*D)))*litShare*moonExt*uMoonVis;
     if (uMoonVis > 0.0 && ang < MOON_R*1.2) {
       vec3 t1 = normalize(cross(uMoon, vec3(0.0, 0.0, 1.0))), t2 = cross(t1, uMoon);
       vec2 q = vec2(dot(v, t1), dot(v, t2))/sin(MOON_R);
@@ -234,8 +243,8 @@ void main(){
   float ext = pow(10.0, -0.1*(1.0/max(sin(max(alt, 0.5)*D), 0.05) - 1.0));
   float flux = pow(10.0, -0.4*(aLook.x - 1.0))*ext;
   float r, a, halo, haloR;
-  if (aLook.z > 0.5) { // a planet: steady, with a warm glow
-    r = min(5.0, 1.4 + 1.6*pow(flux, 0.33)); a = 0.98; halo = 0.35; haloR = r*9.0;
+  if (aLook.z > 0.5) { // a planet: a steady, warm point of light, never so large that it looks like a second Moon
+    r = min(2.3, 0.85 + 1.6*pow(flux, 0.33)); a = 0.98; halo = 0.20; haloR = r*6.0;
     vCol = vec3(1.0, 0.965, 0.894); vHaloCol = vec3(1.0, 0.94, 0.84);
   } else {
     r = clamp(0.85 + 1.6*pow(flux, 0.33), 0.7, 4.6); a = min(1.0, 0.25 + 0.55*pow(flux, 0.4));
@@ -328,8 +337,10 @@ void main(){
   gl_FragColor = vec4(c/255.0, a);
 }`;
 
-// moon: how much of the Moon shows, 0 (just exploded) to 1.
-type SkyView = { ox: number; oy: number; s: number; dpr: number; w: number; h: number; angle: number; time: number; twinkle: boolean; cell: [number, number]; snow: number; moon: number };
+// moon: how much of the Moon shows, 0 (just exploded) to 1. blue: how much bluer the night is, 0 to 1.
+// look: the way the camera faces, its right and its up. size: the picture to draw into, in its own pixels.
+// rows: draw only between these two heights of the picture. land: draw the mountains too.
+type SkyView = { ox: number; oy: number; s: number; dpr: number; w: number; h: number; angle: number; time: number; twinkle: boolean; cell: [number, number]; snow: number; moon: number; blue: number; look: [Vec, Vec, Vec]; size: [number, number]; rows?: [number, number]; land: boolean };
 
 function compile(gl: WebGLRenderingContext, vert: string, frag: string) {
   const prog = gl.createProgram()!;
@@ -342,8 +353,9 @@ function compile(gl: WebGLRenderingContext, vert: string, frag: string) {
 }
 
 /** The sky glow, Milky Way, faint stars and then every named star and planet, all on the GPU. */
-function createSkyRenderer(canvas: HTMLCanvasElement, f: Vec, right: Vec, up: Vec) {
-  const gl = canvas.getContext("webgl", { antialias: false, alpha: false, depth: false });
+function createSkyRenderer(canvas: HTMLCanvasElement) {
+  const options: WebGLContextAttributes = { antialias: false, alpha: false, depth: false };
+  const gl2 = canvas.getContext("webgl2", options) as WebGL2RenderingContext | null, gl: WebGLRenderingContext | null = gl2 ?? (canvas.getContext("webgl", options) as WebGLRenderingContext | null);
   if (!gl) return null;
   const sky = compile(gl, VERT, FRAG), stars = compile(gl, STAR_VERT, STAR_FRAG), land = compile(gl, VERT, MOUNT_FRAG);
   if (!sky || !stars || !land) return null;
@@ -359,36 +371,34 @@ function createSkyRenderer(canvas: HTMLCanvasElement, f: Vec, right: Vec, up: Ve
   gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
 
   const loc = (prog: WebGLProgram, names: string[]) => Object.fromEntries(names.map((n) => [n, gl.getUniformLocation(prog, n)]));
-  const u = loc(sky, ["uOrigin", "uS", "uDpr", "uH", "uF", "uR", "uUp", "uLat", "uLst", "uCell", "uMoon", "uSun", "uMoonVis"]);
+  const u = loc(sky, ["uOrigin", "uS", "uDpr", "uH", "uF", "uR", "uUp", "uLat", "uLst", "uCell", "uMoon", "uSun", "uMoonVis", "uBlue"]);
   const us = loc(stars, ["uTurn", "uLat", "uF", "uR", "uUp", "uOrigin", "uS", "uDpr", "uSize", "uTime", "uTwinkle", "uMoon", "uMoonVis"]);
   const ul = loc(land, ["uOrigin", "uS", "uDpr", "uH", "uF", "uR", "uUp", "uMoon", "uSnow"]);
   const aLand = gl.getAttribLocation(land, "aPos");
-  gl.useProgram(land);
-  gl.uniform3fv(ul.uF, f); gl.uniform3fv(ul.uR, right); gl.uniform3fv(ul.uUp, up);
   const aPos = gl.getAttribLocation(sky, "aPos"), aPolar = gl.getAttribLocation(stars, "aPolar"), aLook = gl.getAttribLocation(stars, "aLook");
   gl.useProgram(sky);
-  gl.uniform3fv(u.uF, f); gl.uniform3fv(u.uR, right); gl.uniform3fv(u.uUp, up);
   gl.uniform2f(u.uLat, sinLat, cosLat);
   gl.useProgram(stars);
-  gl.uniform3fv(us.uF, f); gl.uniform3fv(us.uR, right); gl.uniform3fv(us.uUp, up);
   gl.uniform2f(us.uLat, sinLat, cosLat);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
-  return (v: SkyView) => {
-    const ct = Math.cos(v.angle), st = Math.sin(v.angle);
-    gl.viewport(0, 0, canvas.width, canvas.height);
+  const draw = (v: SkyView) => {
+    const ct = Math.cos(v.angle), st = Math.sin(v.angle), [f, right, up] = v.look;
+    gl.viewport(0, 0, v.size[0], v.size[1]);
+    if (v.rows) { gl.enable(gl.SCISSOR_TEST); gl.scissor(0, Math.round(v.rows[0]), v.size[0], Math.round(v.rows[1]) - Math.round(v.rows[0])); }
     // The sky itself.
     gl.useProgram(sky);
     gl.disable(gl.BLEND);
     gl.bindBuffer(gl.ARRAY_BUFFER, quad);
     gl.enableVertexAttribArray(aPos); gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+    gl.uniform3fv(u.uF, f); gl.uniform3fv(u.uR, right); gl.uniform3fv(u.uUp, up);
     gl.uniform2f(u.uOrigin, v.ox, v.oy);
-    gl.uniform1f(u.uS, v.s); gl.uniform1f(u.uDpr, v.dpr); gl.uniform1f(u.uH, canvas.height);
+    gl.uniform1f(u.uS, v.s); gl.uniform1f(u.uDpr, v.dpr); gl.uniform1f(u.uH, v.size[1]);
     gl.uniform1f(u.uLst, (((sky_lst + v.angle) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI));
     gl.uniform2f(u.uCell, v.cell[0], v.cell[1]);
     gl.uniform3fv(u.uMoon, turned(MOON, ct, st));
     gl.uniform3fv(u.uSun, turned(SUN, ct, st));
-    gl.uniform1f(u.uMoonVis, v.moon);
+    gl.uniform1f(u.uMoonVis, v.moon); gl.uniform1f(u.uBlue, v.blue);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.disableVertexAttribArray(aPos);
     // The stars over it.
@@ -397,6 +407,7 @@ function createSkyRenderer(canvas: HTMLCanvasElement, f: Vec, right: Vec, up: Ve
     gl.bindBuffer(gl.ARRAY_BUFFER, starBuf);
     gl.enableVertexAttribArray(aPolar); gl.vertexAttribPointer(aPolar, 3, gl.FLOAT, false, 28, 0);
     gl.enableVertexAttribArray(aLook); gl.vertexAttribPointer(aLook, 4, gl.FLOAT, false, 28, 12);
+    gl.uniform3fv(us.uF, f); gl.uniform3fv(us.uR, right); gl.uniform3fv(us.uUp, up);
     gl.uniform2f(us.uTurn, ct, st);
     gl.uniform2f(us.uOrigin, v.ox, v.oy);
     gl.uniform1f(us.uS, v.s); gl.uniform1f(us.uDpr, v.dpr);
@@ -407,22 +418,34 @@ function createSkyRenderer(canvas: HTMLCanvasElement, f: Vec, right: Vec, up: Ve
     gl.drawArrays(gl.POINTS, 0, STARS.length);
     gl.disableVertexAttribArray(aPolar); gl.disableVertexAttribArray(aLook);
     // The mountains in front of everything.
+    if (!v.land) { gl.disable(gl.SCISSOR_TEST); return; }
     gl.useProgram(land);
+    gl.uniform3fv(ul.uF, f); gl.uniform3fv(ul.uR, right); gl.uniform3fv(ul.uUp, up);
     gl.bindBuffer(gl.ARRAY_BUFFER, quad);
     gl.enableVertexAttribArray(aLand); gl.vertexAttribPointer(aLand, 2, gl.FLOAT, false, 0, 0);
     gl.uniform2f(ul.uOrigin, v.ox, v.oy);
-    gl.uniform1f(ul.uS, v.s); gl.uniform1f(ul.uDpr, v.dpr); gl.uniform1f(ul.uH, canvas.height);
+    gl.uniform1f(ul.uS, v.s); gl.uniform1f(ul.uDpr, v.dpr); gl.uniform1f(ul.uH, v.size[1]);
     gl.uniform3fv(ul.uMoon, turned(MOON, ct, st));
     gl.uniform1f(ul.uSnow, v.snow);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.disableVertexAttribArray(aLand);
+    gl.disable(gl.SCISSOR_TEST);
   };
+  return { draw, gl, gl2 };
 }
 const sky_lst = sky.lst * D;
+
+/** Is it night where the visitor is? From six in the evening to six in the morning. ?rocks=day and ?rocks=night show one of the two at any time. */
+const atNight = () => {
+  const asked = new URLSearchParams(location.search).get("rocks"), hour = new Date().getHours();
+  return asked === "night" || (asked !== "day" && (hour < 6 || hour >= 18));
+};
 
 export default function NightSky() {
   const glRef = useRef<HTMLCanvasElement>(null);
   const ref = useRef<HTMLCanvasElement>(null);
+  // Goes up when the browser took the drawing away, for example while a phone slept, and allows it again.
+  const [fresh, setFresh] = useState(0);
 
   useEffect(() => {
     const canvas = ref.current, glCanvas = glRef.current;
@@ -431,11 +454,19 @@ export default function NightSky() {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     // Phones and tablets: lighter drawing, snappier tilt response, tap instead of hover.
     const touch = window.matchMedia("(pointer: coarse)").matches;
-    const f = dir(VIEW_AZ, VIEW_ALT);
-    const right = norm(cross(f, [0, 0, 1]));
-    const up = cross(right, f);
-    const renderSky = createSkyRenderer(glCanvas, f, right, up);
+    const lookAt = (az: number): [Vec, Vec, Vec] => { const f = dir(az, VIEW_ALT), right = norm(cross(f, [0, 0, 1])); return [f, right, cross(right, f)]; };
+    const renderSky = createSkyRenderer(glCanvas);
+    // The end of the home page: rocks or painting. If it cannot be drawn, the painting is a plain picture
+    // there (.rocks-still in globals.css).
+    const end = !!document.querySelector(".river-end"), plain = (on: boolean) => document.documentElement.classList.toggle("rocks-still", on);
+    const redraw = () => { if (reduced) still(); }, failed = () => { plain(true); redraw(); };
+    const river = end && renderSky?.gl2 && atNight() ? openRiver(renderSky.gl2, reduced, redraw, failed) : null;
+    const lear = end && renderSky && !river ? openLear(renderSky.gl, reduced, redraw, failed) : null;
+    plain(end && !renderSky);
 
+    // How we look at the sky: which way we face, where the middle of the view is in the window, and how
+    // far the sky has turned.
+    const eye = { look: lookAt(VIEW_AZ), ox: 0, oy: 0, ct: 1, st: 0 };
 
     let w = 0, h = 0, W = 0, H = 0, dpr = 1, s = 1, ox = 0, oy = 0;
     let cell: [number, number] = [1, 1];
@@ -452,9 +483,10 @@ export default function NightSky() {
       }
       W = Math.round(w * EXTRA_W); H = Math.round(h * EXTRA_H);
       s = (Math.max(w, h * 0.9) / 2) / (2 * Math.tan((H_FOV / 4) * D));
-      // Place the scene so the horizon sits near the bottom of the screen at the end of the page.
+      // Place the scene so the horizon sits near the bottom of the screen at the end of the page: a
+      // little higher where the river lies there, and out of sight behind the painting.
       ox = W / 2;
-      oy = H - h * 0.16 - 2 * s * Math.tan((VIEW_ALT / 2) * D);
+      oy = H - h * (river ? 0.20 : end ? -0.55 : 0.16) - 2 * s * Math.tan((VIEW_ALT / 2) * D);
       // About one faint star for every 220 square pixels, as many as the screen can hold.
       const size = Math.sqrt(220) / s;
       cell = [Math.round((2 * Math.PI) / size), size];
@@ -463,30 +495,34 @@ export default function NightSky() {
       let top = 0;
       for (let az = VIEW_AZ - 70; az <= VIEW_AZ + 70; az += 0.25) top = Math.max(top, farH(az));
       snowLine = top - 1.5;
+      river?.resize(w, h, dpr); lear?.resize(w, h, dpr);
     };
+    // Is there rock, water or paint in front of the sky here?
+    const hidden = (x: number, y: number) => !!river?.covers(x, y) || (lear?.covers(y) ?? 0) > 0.95;
 
     // Where one star is on screen now, for hovering: null when it is hidden. Only worked out
     // while the pointer is over the sky; the drawing itself happens on the GPU.
-    const place = (i: number, ct: number, st: number, offX: number, offY: number, look = false) => {
-      const star = STARS[i];
-      const v = turned(star, ct, st);
+    const place = (i: number, look = false) => {
+      const star = STARS[i], [f, right, up] = eye.look;
+      const v = turned(star, eye.ct, eye.st);
       if (v[2] < 0.0104) return null;
       const alt = Math.asin(Math.min(1, v[2])) / D;
-      if (alt < 14 && alt < skyline((Math.atan2(v[0], v[1]) / D + 360) % 360)) return null;
+      if (!end && alt < 14 && alt < skyline((Math.atan2(v[0], v[1]) / D + 360) % 360)) return null;
       const Z = dot(v, f);
       if (Z < -0.3) return null;
       const k = (2 * s) / (1 + Z);
-      const x = ox - offX + k * dot(v, right), y = oy - offY - k * dot(v, up);
+      const x = eye.ox + k * dot(v, right), y = eye.oy - k * dot(v, up);
       if (x < -20 || y < -20 || x > w + 20 || y > h + 20) return null;
+      if (look && hidden(x, y)) return null;
       const ext = extinction(alt), flux = Math.pow(10, -0.4 * (star.mag - 1)) * ext;
-      const r = star.planet ? Math.min(5, 1.4 + 1.6 * Math.pow(flux, 0.33)) : Math.max(0.7, Math.min(4.6, 0.85 + 1.6 * Math.pow(flux, 0.33)));
+      const r = Math.max(0.7, Math.min(star.planet ? 2.3 : 4.6, 0.85 + 1.6 * Math.pow(flux, 0.33)));
       const a = star.planet ? 0.98 : Math.min(1, 0.25 + 0.55 * Math.pow(flux, 0.4));
       const c = !look || star.planet || ext > 0.97 ? star.c : starColour(star.bv + (1 - ext) * 0.8).join(",");
       return { x, y, r, a, c };
     };
 
     // The 2D layer: shooting stars and lit-up stars. Redrawn only when something on it changes.
-    const drawOverlay = (ms: number, offX: number, offY: number, ct: number, st: number) => {
+    const drawOverlay = (ms: number, offX: number, offY: number) => {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
       if (!renderSky) { ctx.fillStyle = "#06080f"; ctx.fillRect(0, 0, w, h); }
@@ -504,9 +540,9 @@ export default function NightSky() {
         ctx.beginPath(); ctx.moveTo(tx2, ty2); ctx.lineTo(hx, hy); ctx.stroke();
       }
 
-      hot.forEach((e, n) => { const p = place(n, ct, st, offX, offY, true); if (p) drawHot(p, n, e, ms / 1000); });
+      hot.forEach((e, n) => { const p = place(n, true); if (p) drawHot(p, n, e, ms / 1000); });
       drawHerd(offX, offY);
-      drawBoom(ms, offX, offY, ct, st);
+      drawBoom(ms);
     };
 
     // ---- the Moon: click it and it explodes, then slowly comes back ----
@@ -514,11 +550,11 @@ export default function NightSky() {
     let moonVis = 1, goneAt = -1e9;
     type Shard = { vx: number; vy: number; life: number; size: number; col: string; spin: number };
     let boom: { t0: number; shards: Shard[] } | null = null;
-    const moonAt = (ct: number, st: number, offX: number, offY: number) => {
-      const v = turned(MOON, ct, st), Z = dot(v, f);
+    const moonAt = () => {
+      const [f, right, up] = eye.look, v = turned(MOON, eye.ct, eye.st), Z = dot(v, f);
       if (v[2] < 0 || Z < -0.3) return null;
       const k = (2 * s) / (1 + Z);
-      return { x: ox - offX + k * dot(v, right), y: oy - offY - k * dot(v, up), r: k * Math.sin(MOON_R) };
+      return { x: eye.ox + k * dot(v, right), y: eye.oy - k * dot(v, up), r: k * Math.sin(MOON_R) };
     };
     const explode = (ms: number) => {
       const shards: Shard[] = [];
@@ -533,11 +569,11 @@ export default function NightSky() {
       boom = { t0: ms, shards };
       goneAt = ms;
     };
-    const drawBoom = (ms: number, offX: number, offY: number, ct: number, st: number) => {
+    const drawBoom = (ms: number) => {
       if (!boom) return;
       const t = ms - boom.t0;
       if (t > 4300) { boom = null; return; }
-      const m = moonAt(ct, st, offX, offY);
+      const m = moonAt();
       if (!m) return;
       ctx.save();
       ctx.globalCompositeOperation = "lighter";
@@ -571,14 +607,32 @@ export default function NightSky() {
     };
     // Is the pointer on the Moon (with a little room round it, so it is easy to hit)?
     const onMoon = (x: number, y: number) => {
-      if (moonVis < 0.9) return false;
-      const m = moonAt(turn.ct, turn.st, turn.offX, turn.offY);
-      return !!m && Math.hypot(x - m.x, y - m.y) < Math.max(18, m.r * 1.6);
+      const m = moonVis >= 0.9 && moonAt();
+      return !!m && Math.hypot(x - m.x, y - m.y) < Math.max(18, m.r * 1.6) && !hidden(x, y);
     };
 
-    // The deer stand along the crest of the middle range, dark against the paler far peaks and
-    // the mist behind; the land does not turn with the sky.
-    const herd = makeHerd();
+    // The deer stand on the cliffs at the end of the page, or along the crest of the middle range of
+    // mountains, dark against the paler sky and the mist behind; the land does not turn with the sky.
+    const herd = !end ? makeHerd() : river ? makeCliffHerd(PHOTO.focal) : [];
+    const drawCliffHerd = () => {
+      if (!onRiver || !river) return;
+      ctx.save();
+      const blue = onRiver.pull; // they turn blue with the marble
+      ctx.fillStyle = ctx.strokeStyle = `rgba(${Math.round(204 - 86 * blue)},${Math.round(201 - 43 * blue)},${Math.round(194 + 38 * blue)},${(river.shown() * 0.5).toFixed(2)})`;
+      for (const d of herd) {
+        const at = (u: number) => river.project(...ledgeAt(d.path!, u)), p = at(d.at);
+        if (p.x < -40 || p.x > w + 40 || p.y < -40 || p.y > h + 40) continue;
+        herdOnScreen = true;
+        const a = at(d.at - 0.004), b = at(d.at + 0.004), u = p.metre * 0.095 * d.size;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.translate(p.x, p.y + u * 0.6);
+        ctx.rotate(Math.atan2(b.y - a.y, b.x - a.x) * 0.5);
+        ctx.scale(u * d.dir, u);
+        drawDeer(ctx, d);
+      }
+      ctx.restore();
+    };
+    const [f, right, up] = lookAt(VIEW_AZ);
     const project = (az: number, alt: number, offX: number, offY: number) => {
       const v = dir(az, alt), Z = dot(v, f), k = (2 * s) / (1 + Z);
       return { x: ox - offX + k * dot(v, right), y: oy - offY - k * dot(v, up), k };
@@ -587,15 +641,16 @@ export default function NightSky() {
     let herdOnScreen = false;
     const drawHerd = (offX: number, offY: number) => {
       herdOnScreen = false;
+      if (end) { drawCliffHerd(); return; }
       ctx.save();
       // The same near-black as the middle range they stand on.
       ctx.fillStyle = ctx.strokeStyle = "rgb(7,8,12)";
       for (const d of herd) {
-        const p = project(d.az, ground(d.az), offX, offY);
+        const p = project(d.at, ground(d.at), offX, offY);
         if (p.x < -40 || p.x > w + 40 || p.y < -40 || p.y > h + 40) continue;
         herdOnScreen = true;
         // Lean with the slope, and face the way it is walking.
-        const a = project(d.az - 0.3, ground(d.az - 0.3), offX, offY), b = project(d.az + 0.3, ground(d.az + 0.3), offX, offY);
+        const a = project(d.at - 0.3, ground(d.at - 0.3), offX, offY), b = project(d.at + 0.3, ground(d.at + 0.3), offX, offY);
         const face = Math.sign(b.x - a.x) * d.dir;
         const u = p.k * D * 0.075 * d.size;
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -610,20 +665,37 @@ export default function NightSky() {
     // ---- motion: the sky turns, scroll tilts the view, pointer and phone tilt nudge it ----
     let tx = 0, ty = 0, cx = 0, cy = 0, scroll = 0;
     const range = () => ({ x: (W - w) / 2, y: H - h });
+    // Where the river or the painting is at this moment; null when it is not on screen.
+    let onRiver: RiverNow | null = null, onLear: { solid: number } | null = null;
     const readScroll = () => {
       const max = document.documentElement.scrollHeight - window.innerHeight;
       scroll = max > 0 ? Math.min(1, window.scrollY / max) : 0;
+    };
+    // How far the sky has to turn, and which way the camera has to look, so that the Moon stands at a
+    // place in the window: this far right of the middle, this high over the horizon.
+    const aimed = new Map<string, { angle: number; az: number }>();
+    const aimMoon = (right: number, high: number) => {
+      const key = `${w} ${Math.round(right)} ${Math.round(high)}`, known = aimed.get(key);
+      if (known) return known;
+      const halve = (a: number, b: number, tooLow: (m: number) => boolean) => { for (let i = 0; i < 26; i++) { const m = (a + b) / 2; if (tooLow(m)) a = m; else b = m; } return a; };
+      const alt = Math.max(4, VIEW_ALT - (2 * Math.atan((2 * s * Math.tan((VIEW_ALT / 2) * D) - high) / (2 * s))) / D);
+      const angle = halve(0, 90 * D, (m) => Math.asin(turned(MOON, Math.cos(m), Math.sin(m))[2]) / D > alt);
+      const v = turned(MOON, Math.cos(angle), Math.sin(angle)), moonAz = Math.atan2(v[0], v[1]) / D;
+      const az = halve(moonAz + 60, moonAz - 60, (m) => { const [f, r] = lookAt(m); return ((2 * s) / (1 + dot(v, f))) * dot(v, r) < right; });
+      const found = { angle, az };
+      aimed.set(key, found);
+      return found;
     };
     // Hover: find the star nearest the pointer, favouring brighter ones.
     let hover = -1;
     // Where the mouse rests. The sky keeps turning under it, so the star beneath is picked every frame.
     let aimX = 0, aimY = 0, aimOn = false, aimSeen = false;
     const hot = new Map<number, number>(); // star index -> how lit up it is, 0..1
-    let turn = { ct: 1, st: 0, offX: 0, offY: 0 };
     const nearestStar = (px: number, py: number, reach: number) => {
       let best = reach, found = -1;
+      if (hidden(px, py)) return -1;
       for (let i = 0; i < N; i++) {
-        const p = place(i, turn.ct, turn.st, turn.offX, turn.offY);
+        const p = place(i);
         if (!p || Math.abs(p.x - px) > reach + 12 || Math.abs(p.y - py) > reach + 12) continue;
         const d = Math.hypot(p.x - px, p.y - py) - p.r * 2.5;
         if (d < best) { best = d; found = i; }
@@ -639,14 +711,18 @@ export default function NightSky() {
     };
     // On a phone, tapping open sky lights up the nearest star for a moment.
     let tapTimer: ReturnType<typeof setTimeout> | undefined;
+    let touchX = 0, touchY = 0, touchUntil = 0; // the light on the rocks stays where a finger was for a few seconds
     let overMoon = false;
     // A click or tap on the Moon blows it up; anywhere else, a tap lights up the nearest star.
     const onPress = (e: PointerEvent) => {
-      if (overOpenSky(e.target as Element) && onMoon(e.clientX, e.clientY)) {
+      const open = overOpenSky(e.target as Element);
+      if (open && onMoon(e.clientX, e.clientY)) {
         explode(performance.now());
         overMoon = false; document.body.style.cursor = "";
         return;
       }
+      if (open && e.pointerType === "touch") { touchX = e.clientX; touchY = e.clientY; touchUntil = performance.now() + 6000; }
+      if (open && river?.touchWater(e.clientX, e.clientY, performance.now())) return; // rings on the river
       onTap(e);
     };
     const onTap = (e: PointerEvent) => {
@@ -687,7 +763,7 @@ export default function NightSky() {
       if (typeof DOE?.requestPermission === "function") DOE.requestPermission().catch(() => {});
     };
 
-    let raf = 0, lastFrame = 0, start = NaN, lastSky = -1e9, lastX = NaN, lastY = NaN, overlayBusy = true;
+    let raf = 0, lastFrame = 0, start = NaN, lastSky = -1e9, lastX = NaN, lastY = NaN, lastScroll = NaN, overlayBusy = true;
     // Shooting stars, in screen coordinates; a new one every few seconds.
     let meteors: { x: number; y: number; dx: number; dy: number; len: number; t0: number; dur: number }[] = [];
     let nextMeteor = 2500;
@@ -702,11 +778,14 @@ export default function NightSky() {
       cx += (tx - cx) * follow; cy += (ty - cy) * follow;
       // Keep the mouse drift small so a star does not slide away from the pointer reaching for it;
       // tilting a phone moves the sky a little further.
+      const y = window.scrollY, finger = ms < touchUntil, hand = { x: finger ? touchX : aimX, y: finger ? touchY : aimY, on: finger || aimSeen };
+      onRiver = river?.step(ms, dt, hand, cx) ?? null; onLear = lear?.step(dt, hand) ?? null;
       const offX = rg.x + cx * Math.min(touch ? 34 : 20, rg.x);
       const offY = scroll * rg.y + cy * Math.min(touch ? 34 : 30, rg.y * 0.05);
-      const moved = Math.abs(offX - lastX) > 0.05 || Math.abs(offY - lastY) > 0.05;
-      const angle = ((ms - start) / 1000) * SPIN;
-      turn = { ct: Math.cos(angle), st: Math.sin(angle), offX, offY };
+      const moved = Math.abs(offX - lastX) > 0.05 || Math.abs(offY - lastY) > 0.05 || ((!!onRiver || !!onLear) && y !== lastScroll);
+      lastScroll = y;
+      Object.assign(eye, { ox: ox - offX, oy: oy - offY });
+      turnSky((ms - start) / 1000);
 
       if (aimOn) hover = nearestStar(aimX, aimY, 30);
       if (hover >= 0) { const e = hot.get(hover) ?? 0; hot.set(hover, e + (1 - e) * (1 - Math.pow(0.82, dt))); }
@@ -714,7 +793,9 @@ export default function NightSky() {
       if (ms - start > nextMeteor) {
         const a = (20 + Math.random() * 40) * D * (Math.random() < 0.5 ? 1 : -1);
         meteors = meteors.filter((m) => ms - m.t0 < m.dur);
-        meteors.push({ x: w * (0.1 + 0.8 * Math.random()), y: h * (0.05 + 0.45 * Math.random()), dx: Math.sin(a), dy: Math.cos(a) * 0.6, len: 90 + Math.random() * 160, t0: ms, dur: 500 + Math.random() * 600 });
+        const m = { x: w * (0.1 + 0.8 * Math.random()), y: h * (0.05 + 0.45 * Math.random()), dx: Math.sin(a), dy: Math.cos(a) * 0.6, len: 90 + Math.random() * 160, t0: ms, dur: 500 + Math.random() * 600 };
+        // They only cross the open sky, not the rocks.
+        if ([0, 0.5, 1, 1.6].every((t) => !hidden(m.x + m.dx * m.len * t, m.y + m.dy * m.len * t))) meteors.push(m);
         nextMeteor = ms - start + 3000 + Math.random() * 7000;
       }
       const meteorLive = meteors.some((m) => ms - m.t0 < m.dur);
@@ -722,27 +803,53 @@ export default function NightSky() {
       const since = ms - goneAt;
       moonVis = since < 5000 ? 0 : Math.min(1, (since - 5000) / 2500);
       stepHerd(herd, dt / 60);
-      const lively = moved || hot.size > 0 || meteorLive || !!boom || moonVis < 1;
+      const lively = moved || hot.size > 0 || meteorLive || !!boom || moonVis < 1 || !!onRiver;
 
       // The slow turning alone needs only about 30 frames a second; scrolling, the pointer,
       // shooting stars and lit stars get every frame.
       if (lively || ms - lastSky > 33) {
-        renderSky?.({ ox: ox - offX, oy: oy - offY, s, dpr, w, h, angle, time: ms / 1000, twinkle: true, cell, snow: snowLine, moon: moonVis });
+        paint(ms, true);
         lastSky = ms;
       }
       if (lively || overlayBusy) {
-        drawOverlay(ms, offX, offY, turn.ct, turn.st);
+        drawOverlay(ms, offX, offY);
         // One more clean redraw after the last meteor or glow fades, then the layer rests.
         overlayBusy = hot.size > 0 || meteorLive || herdOnScreen;
       }
       lastX = offX; lastY = offY;
     };
+    // How far the sky has turned. Towards the end of the page, by night, it turns on until the Moon stands
+    // between the rocks.
+    const turnSky = (seconds: number) => {
+      let angle = seconds * SPIN, az = VIEW_AZ;
+      if (onRiver) {
+        const to = aimMoon(onRiver.moon.x - w / 2, onRiver.horizon - onRiver.moon.y), full = 2 * Math.PI;
+        const way = ((((to.angle - angle) % full) + full * 1.5) % full) - full / 2; // the shorter way round
+        angle += way * onRiver.pull; az += (to.az - az) * onRiver.pull;
+      }
+      Object.assign(eye, { look: lookAt(az), ct: Math.cos(angle), st: Math.sin(angle) });
+    };
+    const paint = (ms: number, twinkle: boolean) => {
+      if (!renderSky) return;
+      const m = moonAt(), moon = m ? moonVis * (1 - (lear?.covers(m.y) ?? 0)) : 0; // it sets behind the painting
+      const sky = (o: Parameters<PaintSky>[0], land = false) =>
+        renderSky.draw({ s, cell, snow: snowLine, moon, blue: onRiver?.pull ?? 0, time: ms / 1000, twinkle, look: eye.look, ox: eye.ox, oy: eye.oy - o.top, dpr: o.dpr, w: o.size[0] / o.dpr, h: o.size[1] / o.dpr, size: o.size, rows: o.rows, angle: Math.atan2(eye.st, eye.ct), land });
+      if (river && onRiver) { river.draw(ms, sky, { x: m?.x ?? 0, y: m?.y ?? 0, on: moon }); return; }
+      const size: [number, number] = [glCanvas.width, glCanvas.height];
+      if (!onLear) sky({ size, dpr, top: 0 }, !end);
+      else if (onLear.solid > 0) sky({ size, dpr, top: 0, rows: [Math.max(0, size[1] - onLear.solid * dpr - 1), size[1]] });
+      lear?.draw(ms);
+    };
     // With reduced motion the sky stays as it was that night.
     const still = () => {
+      const nobody = { x: 0, y: 0, on: false };
+      onRiver = river?.step(0, 1, nobody, 0) ?? null; onLear = lear?.step(1, nobody) ?? null;
       readScroll();
       const rg = range();
-      renderSky?.({ ox: ox - rg.x, oy: oy - scroll * rg.y, s, dpr, w, h, angle: 0, time: 0, twinkle: false, cell, snow: snowLine, moon: 1 });
-      drawOverlay(0, rg.x, scroll * rg.y, 1, 0);
+      Object.assign(eye, { ox: ox - rg.x, oy: oy - scroll * rg.y });
+      turnSky(0);
+      paint(0, false);
+      drawOverlay(0, rg.x, scroll * rg.y);
     };
 
     render();
@@ -766,9 +873,16 @@ export default function NightSky() {
     let timer: ReturnType<typeof setTimeout>;
     const onResize = () => { clearTimeout(timer); timer = setTimeout(() => { hot.clear(); hover = -1; render(); readScroll(); lastX = NaN; overlayBusy = true; if (reduced) still(); }, 200); };
     window.addEventListener("resize", onResize);
+    const onLost = (e: Event) => { e.preventDefault(); cancelAnimationFrame(raf); }; // prevented, or the browser never gives it back
+    const onBack = () => setFresh((n) => n + 1);
+    glCanvas.addEventListener("webglcontextlost", onLost);
+    glCanvas.addEventListener("webglcontextrestored", onBack);
 
     return () => {
+      glCanvas.removeEventListener("webglcontextlost", onLost);
+      glCanvas.removeEventListener("webglcontextrestored", onBack);
       cancelAnimationFrame(raf);
+      river?.stop(); lear?.stop();
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("pointermove", onPointer);
       document.removeEventListener("mouseout", onLeaveWindow);
@@ -779,12 +893,12 @@ export default function NightSky() {
       clearTimeout(tapTimer);
       window.removeEventListener("resize", onResize);
     };
-  }, []);
+  }, [fresh]);
 
   return (
-    <>
+    <Fragment key={fresh}>
       <canvas ref={glRef} className="night-sky" aria-hidden="true" />
       <canvas ref={ref} className="night-sky" aria-hidden="true" />
-    </>
+    </Fragment>
   );
 }
