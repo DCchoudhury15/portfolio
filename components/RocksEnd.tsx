@@ -23,9 +23,9 @@ export default function RocksEnd() {
         <details className="credits" ref={box}>
           <summary aria-label="About the pictures on this page">i</summary>
           <div>
-            <p>The paintings are by Van Gogh, Whistler, Atkinson Grimshaw, Caspar David Friedrich and Edward Lear, all in the public domain.</p>
+            <p>The paintings are by Van Gogh, Whistler, Atkinson Grimshaw and Caspar David Friedrich, all in the public domain.</p>
             <p>
-              The rocks down here are the Marble Rocks near Jabalpur. By day you see them the way Lear painted them in 1882. At night they are drawn from{" "}
+              The rocks down here are the Marble Rocks near Jabalpur, drawn from{" "}
               <a href="https://commons.wikimedia.org/wiki/File:Marble_Rocks_Jabalpur.jpg" {...ext}>a photo by Travel Miles With Smiles</a>{" "}
               (<a href="https://creativecommons.org/licenses/by-sa/4.0/" {...ext}>CC BY-SA 4.0</a>).
             </p>

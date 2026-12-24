@@ -1,7 +1,7 @@
 import { EYE, MAX_RINGS, openGorge, PHOTO, type GorgeView, type LoadedGorge } from "@/lib/gorge";
 
 /**
- * The end of the home page by night: the Narmada between the Marble Rocks near Jabalpur, in the light
+ * The end of the home page: the Narmada between the Marble Rocks near Jabalpur at night, in the light
  * of the Moon. This file knows where the rocks stand in the window while you scroll, finds a free place
  * for the Moon between them, and makes the rings on the water. lib/gorge.ts draws it.
  *

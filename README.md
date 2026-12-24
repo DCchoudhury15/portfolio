@@ -11,11 +11,10 @@ is the tour.
   colour, thousands of fainter ones, the Milky Way with its dust lanes, and Jupiter. Scrolling tilts the
   view down to the horizon, and the pointer or a tilted phone moves it a little.
   `scripts/build-sky.mjs` computes the positions once into `lib/sky.json`.
-- **Marble Rocks.** The page ends in front of the Marble Rocks at Bhedaghat near Jabalpur. At night (6 pm
-  to 6 am on the visitor's clock) they are drawn as an engraving in moonlight, from a photo and a map of
-  how far away every point of it is, so there is real depth, and the water mirrors them. By day it is
-  Edward Lear's painting of them, and its paint drifts slowly. `?rocks=day` or `?rocks=night` in the
-  address shows one of the two at any time. The small "i" in the corner says where the pictures come from.
+- **Marble Rocks.** The page ends in front of the Marble Rocks at Bhedaghat near Jabalpur, drawn as an
+  engraving in moonlight. They come from a photo and a map of how far away every point of it is, so there
+  is real depth, and the water mirrors them. The sky turns until the Moon stands between the rocks, half
+  lit as it was that night. The small "i" in the corner says where the pictures come from.
 
 Built with Next.js, React and TypeScript. No UI framework, no tracking.
 
@@ -101,9 +100,9 @@ lib/sky.json              precomputed birth-night sky (scripts/build-sky.mjs)
 lib/owl3d.ts              draws the owl; lib/owlRunner.ts is what it does
 lib/needles.ts            draws the needles of the pine the owl lives in (components/OwlTree.tsx)
 public/owl.bin            the owl's feathers and shape, made by scripts/build-owl.mjs
-lib/river.ts              the rocks behind the end of the page at night (lib/gorge.ts, lib/engraving.ts draw them)
-lib/lear.ts               the same place by day: Edward Lear's painting
-public/gorge/             end: the photo in two sizes, what hides behind the rocks, distances (.bin); lear: the painting
+lib/river.ts              the rocks behind the end of the page (lib/gorge.ts and lib/engraving.ts draw them)
+public/gorge/             the photo in two sizes, what hides behind the rocks, distances (.bin), and a still
+                          picture of the scene for browsers without WebGL 2
 components/               nav, hero, sleeves, night sky, top artists
 ```
 
@@ -115,11 +114,10 @@ Star positions, colours and constellation lines: [d3-celestial](https://github.c
 data, Copyright (c) 2015 Olaf Frohn, BSD 3-Clause licence. Moon and planet positions:
 [astronomy-engine](https://github.com/cosinekitty/astronomy) (MIT).
 
-Marble Rocks at night: [photo](https://commons.wikimedia.org/wiki/File:Marble_Rocks_Jabalpur.jpg) by Travel Miles With
+Marble Rocks: [photo](https://commons.wikimedia.org/wiki/File:Marble_Rocks_Jabalpur.jpg) by Travel Miles With
 Smiles, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). It was changed: turned into night and drawn in
-lines, the top of the right wall was completed, and a lamp post and two far boats were removed. The files `end*` in
-`public/gorge` keep that licence. By day: [The Marble Rocks, Nerbudda Jubbolpore](https://commons.wikimedia.org/wiki/File:Edward_Lear_-_The_Marble_Rocks_-_Nerbudda_Jubbolpore_-_Google_Art_Project.jpg)
-by Edward Lear, 1882, public domain, made wider on both sides with pieces of the painting itself.
+lines, the top of the right wall was completed, and a lamp post and two far boats were removed. The files in
+`public/gorge` keep that licence.
 
 ## Visitors
 

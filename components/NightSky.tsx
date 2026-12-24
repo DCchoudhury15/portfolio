@@ -4,7 +4,6 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import sky from "@/lib/sky.json";
 import { drawDeer, ledgeAt, makeCliffHerd, makeHerd, stepHerd } from "@/lib/deer";
 import { PHOTO } from "@/lib/gorge";
-import { openLear } from "@/lib/lear";
 import { openRiver, type PaintSky, type RiverNow } from "@/lib/river";
 
 /**
@@ -19,9 +18,9 @@ import { openRiver, type PaintSky, type RiverNow } from "@/lib/river";
  * to the horizon, and the pointer (or tilting a phone) moves it slightly. Hovering a star makes
  * it swell and sparkle.
  *
- * The home page ends at the Marble Rocks near Jabalpur, in place of the mountains. By night they are the
- * real ones, drawn from a photo (lib/river.ts), and the sky turns until the Moon stands between them; by
- * day they are Edward Lear's painting of 1882 (lib/lear.ts). The blog keeps the mountains.
+ * The home page ends at the Marble Rocks near Jabalpur, in place of the mountains. They are the real ones,
+ * drawn from a photo (lib/river.ts), and the sky turns until the Moon stands between them. The blog keeps
+ * the mountains.
  */
 
 type Body = { name: string; az: number; alt: number; mag: number };
@@ -431,15 +430,9 @@ function createSkyRenderer(canvas: HTMLCanvasElement) {
     gl.disableVertexAttribArray(aLand);
     gl.disable(gl.SCISSOR_TEST);
   };
-  return { draw, gl, gl2 };
+  return { draw, gl2 };
 }
 const sky_lst = sky.lst * D;
-
-/** Is it night where the visitor is? From six in the evening to six in the morning. ?rocks=day and ?rocks=night show one of the two at any time. */
-const atNight = () => {
-  const asked = new URLSearchParams(location.search).get("rocks"), hour = new Date().getHours();
-  return asked === "night" || (asked !== "day" && (hour < 6 || hour >= 18));
-};
 
 export default function NightSky() {
   const glRef = useRef<HTMLCanvasElement>(null);
@@ -456,13 +449,12 @@ export default function NightSky() {
     const touch = window.matchMedia("(pointer: coarse)").matches;
     const lookAt = (az: number): [Vec, Vec, Vec] => { const f = dir(az, VIEW_ALT), right = norm(cross(f, [0, 0, 1])); return [f, right, cross(right, f)]; };
     const renderSky = createSkyRenderer(glCanvas);
-    // The end of the home page: rocks or painting. If it cannot be drawn, the painting is a plain picture
+    // The end of the home page: the Marble Rocks. If they cannot be drawn, a plain picture of them stands
     // there (.rocks-still in globals.css).
     const end = !!document.querySelector(".river-end"), plain = (on: boolean) => document.documentElement.classList.toggle("rocks-still", on);
     const redraw = () => { if (reduced) still(); }, failed = () => { plain(true); redraw(); };
-    const river = end && renderSky?.gl2 && atNight() ? openRiver(renderSky.gl2, reduced, redraw, failed) : null;
-    const lear = end && renderSky && !river ? openLear(renderSky.gl, reduced, redraw, failed) : null;
-    plain(end && !renderSky);
+    const river = end && renderSky?.gl2 ? openRiver(renderSky.gl2, reduced, redraw, failed) : null;
+    plain(end && !river);
 
     // How we look at the sky: which way we face, where the middle of the view is in the window, and how
     // far the sky has turned.
@@ -483,10 +475,10 @@ export default function NightSky() {
       }
       W = Math.round(w * EXTRA_W); H = Math.round(h * EXTRA_H);
       s = (Math.max(w, h * 0.9) / 2) / (2 * Math.tan((H_FOV / 4) * D));
-      // Place the scene so the horizon sits near the bottom of the screen at the end of the page: a
-      // little higher where the river lies there, and out of sight behind the painting.
+      // Place the scene so the horizon sits near the bottom of the screen at the end of the page, a
+      // little higher where the river lies there.
       ox = W / 2;
-      oy = H - h * (river ? 0.20 : end ? -0.55 : 0.16) - 2 * s * Math.tan((VIEW_ALT / 2) * D);
+      oy = H - h * (end ? 0.20 : 0.16) - 2 * s * Math.tan((VIEW_ALT / 2) * D);
       // About one faint star for every 220 square pixels, as many as the screen can hold.
       const size = Math.sqrt(220) / s;
       cell = [Math.round((2 * Math.PI) / size), size];
@@ -495,10 +487,10 @@ export default function NightSky() {
       let top = 0;
       for (let az = VIEW_AZ - 70; az <= VIEW_AZ + 70; az += 0.25) top = Math.max(top, farH(az));
       snowLine = top - 1.5;
-      river?.resize(w, h, dpr); lear?.resize(w, h, dpr);
+      river?.resize(w, h, dpr);
     };
-    // Is there rock, water or paint in front of the sky here?
-    const hidden = (x: number, y: number) => !!river?.covers(x, y) || (lear?.covers(y) ?? 0) > 0.95;
+    // Is there rock or water in front of the sky here?
+    const hidden = (x: number, y: number) => !!river?.covers(x, y);
 
     // Where one star is on screen now, for hovering: null when it is hidden. Only worked out
     // while the pointer is over the sky; the drawing itself happens on the GPU.
@@ -665,8 +657,8 @@ export default function NightSky() {
     // ---- motion: the sky turns, scroll tilts the view, pointer and phone tilt nudge it ----
     let tx = 0, ty = 0, cx = 0, cy = 0, scroll = 0;
     const range = () => ({ x: (W - w) / 2, y: H - h });
-    // Where the river or the painting is at this moment; null when it is not on screen.
-    let onRiver: RiverNow | null = null, onLear: { solid: number } | null = null;
+    // Where the river is at this moment; null when it is not on screen.
+    let onRiver: RiverNow | null = null;
     const readScroll = () => {
       const max = document.documentElement.scrollHeight - window.innerHeight;
       scroll = max > 0 ? Math.min(1, window.scrollY / max) : 0;
@@ -779,10 +771,10 @@ export default function NightSky() {
       // Keep the mouse drift small so a star does not slide away from the pointer reaching for it;
       // tilting a phone moves the sky a little further.
       const y = window.scrollY, finger = ms < touchUntil, hand = { x: finger ? touchX : aimX, y: finger ? touchY : aimY, on: finger || aimSeen };
-      onRiver = river?.step(ms, dt, hand, cx) ?? null; onLear = lear?.step(dt, hand) ?? null;
+      onRiver = river?.step(ms, dt, hand, cx) ?? null;
       const offX = rg.x + cx * Math.min(touch ? 34 : 20, rg.x);
       const offY = scroll * rg.y + cy * Math.min(touch ? 34 : 30, rg.y * 0.05);
-      const moved = Math.abs(offX - lastX) > 0.05 || Math.abs(offY - lastY) > 0.05 || ((!!onRiver || !!onLear) && y !== lastScroll);
+      const moved = Math.abs(offX - lastX) > 0.05 || Math.abs(offY - lastY) > 0.05 || (!!onRiver && y !== lastScroll);
       lastScroll = y;
       Object.assign(eye, { ox: ox - offX, oy: oy - offY });
       turnSky((ms - start) / 1000);
@@ -818,7 +810,7 @@ export default function NightSky() {
       }
       lastX = offX; lastY = offY;
     };
-    // How far the sky has turned. Towards the end of the page, by night, it turns on until the Moon stands
+    // How far the sky has turned. Towards the end of the home page it turns on until the Moon stands
     // between the rocks.
     const turnSky = (seconds: number) => {
       let angle = seconds * SPIN, az = VIEW_AZ;
@@ -831,19 +823,16 @@ export default function NightSky() {
     };
     const paint = (ms: number, twinkle: boolean) => {
       if (!renderSky) return;
-      const m = moonAt(), moon = m ? moonVis * (1 - (lear?.covers(m.y) ?? 0)) : 0; // it sets behind the painting
       const sky = (o: Parameters<PaintSky>[0], land = false) =>
-        renderSky.draw({ s, cell, snow: snowLine, moon, blue: onRiver?.pull ?? 0, time: ms / 1000, twinkle, look: eye.look, ox: eye.ox, oy: eye.oy - o.top, dpr: o.dpr, w: o.size[0] / o.dpr, h: o.size[1] / o.dpr, size: o.size, rows: o.rows, angle: Math.atan2(eye.st, eye.ct), land });
-      if (river && onRiver) { river.draw(ms, sky, { x: m?.x ?? 0, y: m?.y ?? 0, on: moon }); return; }
-      const size: [number, number] = [glCanvas.width, glCanvas.height];
-      if (!onLear) sky({ size, dpr, top: 0 }, !end);
-      else if (onLear.solid > 0) sky({ size, dpr, top: 0, rows: [Math.max(0, size[1] - onLear.solid * dpr - 1), size[1]] });
-      lear?.draw(ms);
+        renderSky.draw({ s, cell, snow: snowLine, moon: moonVis, blue: onRiver?.pull ?? 0, time: ms / 1000, twinkle, look: eye.look, ox: eye.ox, oy: eye.oy - o.top, dpr: o.dpr, w: o.size[0] / o.dpr, h: o.size[1] / o.dpr, size: o.size, rows: o.rows, angle: Math.atan2(eye.st, eye.ct), land });
+      if (!river || !onRiver) { sky({ size: [glCanvas.width, glCanvas.height], dpr, top: 0 }, !end); return; }
+      const m = moonAt();
+      river.draw(ms, sky, { x: m?.x ?? 0, y: m?.y ?? 0, on: m ? moonVis : 0 });
     };
     // With reduced motion the sky stays as it was that night.
     const still = () => {
       const nobody = { x: 0, y: 0, on: false };
-      onRiver = river?.step(0, 1, nobody, 0) ?? null; onLear = lear?.step(1, nobody) ?? null;
+      onRiver = river?.step(0, 1, nobody, 0) ?? null;
       readScroll();
       const rg = range();
       Object.assign(eye, { ox: ox - rg.x, oy: oy - scroll * rg.y });
@@ -882,7 +871,7 @@ export default function NightSky() {
       glCanvas.removeEventListener("webglcontextlost", onLost);
       glCanvas.removeEventListener("webglcontextrestored", onBack);
       cancelAnimationFrame(raf);
-      river?.stop(); lear?.stop();
+      river?.stop();
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("pointermove", onPointer);
       document.removeEventListener("mouseout", onLeaveWindow);

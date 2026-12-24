@@ -101,14 +101,15 @@ body { position: relative; overflow-x: clip; }
 .btn.ghost:hover { border-color: var(--text); }
 
 /* ---------- The Marble Rocks behind the end of the page ---------- */
-/* Only a little open water under the last line: the rocks themselves are a background (lib/river.ts by night, lib/lear.ts by day).
+/* Only a little open water under the last line: the rocks themselves are a background (lib/river.ts).
    A large window gets more of it, so the Moon finds a free place between the lines, low over the water. */
 .river-end { position: relative; height: max(clamp(96px, 16vh, 180px), 20vh + 6.2vw - 125px); pointer-events: none; }
 body:has(.river-end) { padding-bottom: 0; } /* so the tree and the water reach the very end */
 @media (scripting: none) { .river-end { height: 48px; } }
 .wrap:has(+ .river-end) .visitors { margin-bottom: 0; } /* the open water is room enough */
-/* When they cannot be drawn, the painting is a still picture, in the same place. --wide: the painting's own width, as in lib/lear.ts. */
-.rocks-still .river-end::before { --wide: max(64vw, min(100vw, 110vh)); content: ""; position: absolute; z-index: -1; left: 0; bottom: 0; width: 100%; height: min(160vh, 1.339 * var(--wide)); opacity: .4; background: url("/gorge/lear-2048.webp") left calc(48vw - .78 * var(--wide)) bottom calc(-.032 * var(--wide)) / calc(1.6 * var(--wide)) auto no-repeat; -webkit-mask-image: linear-gradient(transparent, #000 45%); mask-image: linear-gradient(transparent, #000 45%); }
+/* When they cannot be drawn, a still picture of them stands in the same place, the water line a fifth of the window from the end.
+   --wide: the width of the whole photo; the picture shows the middle .952 of it and reaches .159 below the water line. */
+.rocks-still .river-end::before { --wide: max(105.1vw, 126vh); content: ""; position: absolute; z-index: -1; left: 0; bottom: 0; width: 100%; height: calc(20vh + .514 * var(--wide)); background: url("/gorge/end-still.webp") left min(0px, 50vw - .416 * var(--wide)) bottom calc(20vh - .1587 * var(--wide)) / calc(.952 * var(--wide)) auto no-repeat; }
 /* The "i" in the corner: where the pictures come from. */
 .river-end .wrap { position: absolute; left: 0; right: 0; bottom: 20px; }
 .credits { position: relative; z-index: 4; width: fit-content; pointer-events: auto; }
