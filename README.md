@@ -49,6 +49,19 @@ two variables (add `medium_term` or `long_term` for longer ranges).
 Posts live at `/blog`. Each post is a file in `content/blog/<name>.mdx`, and its pictures, clips and
 audio are in `public/blog/<name>/`. A post marked as a draft never shows on the site.
 
+Each post is one of four kinds, and the kind decides its colour and what is behind it. It is always the
+same night sky, seen in a different way:
+
+- **Tech:** a star chart. The real constellations are joined by lines, and small lights run along them.
+  A star under the pointer lights up its constellation, and a click on it sends a message to all its stars.
+- **Travel:** a lake at dusk with a night train on a long bridge. The train crosses the window as you
+  read. A click on it sounds the horn.
+- **Music:** rows of lines that move to a slow beat and rise to the pointer. A click plucks them.
+- **Life:** the mountains, as on the list of all posts.
+
+On your own computer, `?sky=tech`, `?sky=travel` or `?sky=music` at the end of an address shows that
+background behind any page of the blog.
+
 You never have to edit these files by hand. Open the editor at `/blog/write`:
 
 - **On this laptop** (`npm run dev`, then <http://localhost:3000/blog/write>): no sign-in. Changes save
@@ -97,6 +110,11 @@ content/blog/             the posts
 lib/content.ts            every piece of text on the site
 lib/lightshow.ts          WebGL light-show shader
 lib/sky.json              precomputed birth-night sky (scripts/build-sky.mjs)
+lib/blogSky.ts            the backgrounds of the blog, drawn by the next three files
+lib/starChart.ts          tech: the star chart, with lines from lib/constellations.json (scripts/build-sky.mjs)
+lib/nightTrain.ts         travel: the lake and the night train
+lib/soundLines.ts         music: the lines of sound
+lib/blogSounds.ts         the horn of the train and the plucked string
 lib/owl3d.ts              draws the owl; lib/owlRunner.ts is what it does
 lib/needles.ts            draws the needles of the pine the owl lives in (components/OwlTree.tsx)
 public/owl.bin            the owl's feathers and shape, made by scripts/build-owl.mjs

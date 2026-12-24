@@ -13,6 +13,7 @@ export { mediaPath };
 
 export const CATEGORIES = {
   tech: { label: "Tech", color: "#e8a65a" },
+  travel: { label: "Travel", color: "#7fb2d8" },
   music: { label: "Music", color: "#e07ba0" },
   life: { label: "Life", color: "#86bd8f" },
 } as const;

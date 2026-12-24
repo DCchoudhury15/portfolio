@@ -3,6 +3,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { notFound } from "next/navigation";
 import ReadingBar from "@/components/blog/ReadingBar";
+import SkyLook from "@/components/blog/SkyLook";
 import Lightbox from "@/components/blog/Lightbox";
 import OwnerLink from "@/components/blog/OwnerLink";
 import Comments from "@/components/blog/Comments";
@@ -48,6 +49,7 @@ export default async function PostPage({ params }: Props) {
 
   return (
     <div className="wrap" style={{ ["--c" as string]: cat.color }}>
+      <SkyLook category={post.category} />
       <ReadingBar color={cat.color} />
       <Lightbox />
       <article className="post">

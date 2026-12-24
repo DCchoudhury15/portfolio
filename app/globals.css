@@ -344,9 +344,18 @@ main { overflow-x: clip; }
 @media (min-width: 1800px) { :root { --content: 1352px; } }
 
 /* ---------- Blog ----------
-   Each post has a category colour in --c (tech amber, music rose, life sage). The sky stays
-   behind the blog but dimmed, and there is no tree, so the text uses the full width. */
-.sky-dim { position: fixed; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(ellipse at 50% 30%, rgba(11,10,13,.55), rgba(11,10,13,.78)); }
+   Each post has a category colour in --c (tech amber, travel blue, music rose, life sage). The sky stays
+   behind the blog but dimmed, and there is no tree, so the text uses the full width. Posts on tech,
+   travel and music have their own background (lib/blogSky.ts, data-sky on the page): it is dimmed
+   where the words are and clearer beside them. */
+.sky-dim, .sky-dim::before, .sky-dim::after { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+.sky-dim::before, .sky-dim::after { content: ""; transition: opacity 1s; }
+.sky-dim::before { background: radial-gradient(ellipse at 50% 30%, rgba(11,10,13,.55), rgba(11,10,13,.78)); }
+.sky-dim::after { opacity: 0; background: rgba(9,9,13,.52); }
+:root:has(.post) .sky-dim::after { background: linear-gradient(90deg, rgba(9,9,13,.26), rgba(9,9,13,.28) calc(50% - 640px), rgba(9,9,13,.34) calc(50% - 540px), rgba(9,9,13,.44) calc(50% - 440px), rgba(9,9,13,.54) calc(50% - 350px), rgba(9,9,13,.59) calc(50% - 260px), rgba(9,9,13,.59) calc(50% + 260px), rgba(9,9,13,.54) calc(50% + 350px), rgba(9,9,13,.44) calc(50% + 440px), rgba(9,9,13,.34) calc(50% + 540px), rgba(9,9,13,.28) calc(50% + 640px), rgba(9,9,13,.26)); }
+@media (max-width: 700px) { :root:has(.post) .sky-dim::after { background: rgba(9,9,13,.58); } }
+:root:is([data-sky="tech"], [data-sky="travel"], [data-sky="music"]) .sky-dim::before { opacity: 0; }
+:root:is([data-sky="tech"], [data-sky="travel"], [data-sky="music"]) .sky-dim::after { opacity: 1; }
 main.blog { padding-top: 120px; min-height: 70vh; }
 @media (min-width: 1100px) { main.blog .wrap { padding-right: var(--side); } }
 @media (max-width: 1099px) { main.blog .wrap { padding-right: 24px; } }

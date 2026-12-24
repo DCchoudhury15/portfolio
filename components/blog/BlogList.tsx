@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import SkyLook from "@/components/blog/SkyLook";
 
 export type CardPost = {
   slug: string;
@@ -18,7 +19,7 @@ export type CardPost = {
   color: string;
 };
 
-const GLYPH: Record<string, string> = { tech: "</>", music: "♪", life: "☾" };
+const GLYPH: Record<string, string> = { tech: "</>", travel: "↗", music: "♪", life: "☾" };
 
 export function PostCard({ p, featured = false }: { p: CardPost; featured?: boolean }) {
   return (
@@ -52,8 +53,8 @@ export default function BlogList({ posts, cats }: { posts: CardPost[]; cats: { i
 
   useEffect(() => {
     const c = new URLSearchParams(window.location.search).get("c");
-    if (c && cats.some((k) => k.id === c)) setCat(c);
-  }, [cats]);
+    if (c && posts.some((p) => p.category === c)) setCat(c);
+  }, [posts]);
 
   const pick = (c: string) => {
     setCat(c);
@@ -68,6 +69,7 @@ export default function BlogList({ posts, cats }: { posts: CardPost[]; cats: { i
 
   return (
     <>
+      <SkyLook category={cat} />
       <div className="chips ui" role="group" aria-label="Filter by topic">
         <button type="button" aria-pressed={cat === "all"} onClick={() => pick("all")}>
           All <small>{posts.length}</small>
