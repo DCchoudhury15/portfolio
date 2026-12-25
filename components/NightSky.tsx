@@ -6,6 +6,7 @@ import type { BlogSky } from "@/lib/blogSky";
 import { drawDeer, ledgeAt, makeCliffHerd, makeHerd, stepHerd } from "@/lib/deer";
 import { PHOTO } from "@/lib/gorge";
 import { openRiver, type PaintSky, type RiverNow } from "@/lib/river";
+import { sharpness } from "@/lib/sharpness";
 import { getLook, onLook } from "@/lib/skyLook";
 
 /**
@@ -476,12 +477,16 @@ export default function NightSky() {
     const N = STARS.length;
     const tp = Float32Array.from(STARS, () => Math.random() * 6.28); // sparkle phase for lit stars
 
+    const again = () => { render(); lastX = NaN; lastSky = -1e9; overlayBusy = true; };
+    const sharp = sharpness(again);
     const render = () => {
-      dpr = Math.min(window.devicePixelRatio || 1, touch ? 1.25 : 1.5);
+      dpr = sharp.dots();
       w = window.innerWidth; h = window.innerHeight;
+      // Whole dots, and a canvas exactly as large as they are on screen: stretched by even half a dot,
+      // the picture would be soft.
       for (const c of [canvas, glCanvas]) {
-        c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
-        c.style.width = w + "px"; c.style.height = h + "px";
+        c.width = Math.ceil(w * dpr - 0.01); c.height = Math.ceil(h * dpr - 0.01);
+        c.style.width = c.width / dpr + "px"; c.style.height = c.height / dpr + "px";
       }
       W = Math.round(w * EXTRA_W); H = Math.round(h * EXTRA_H);
       s = (Math.max(w, h * 0.9) / 2) / (2 * Math.tan((H_FOV / 4) * D));
@@ -784,6 +789,7 @@ export default function NightSky() {
     const frame = (ms: number) => {
       raf = requestAnimationFrame(frame);
       if (isNaN(start)) start = ms;
+      sharp.tick(ms);
       const rg = range();
       // Everything eases by elapsed time, so it feels the same at any frame rate.
       const dt = Math.min(100, ms - (lastFrame || ms)) / 16.7;
@@ -852,7 +858,7 @@ export default function NightSky() {
       const m = moonAt(), moon = { x: m?.x ?? 0, y: m?.y ?? 0, on: m ? moonVis : 0 };
       if (river && onRiver) { river.draw(ms, sky, moon); return; }
       sky({ size: [glCanvas.width, glCanvas.height], dpr, top: 0 }, end ? 0 : blog?.mountains() ?? 1, () => blog?.draw({
-        ms, dt: Math.min(100, ms - painted) / 16.7, w, h, dpr, s, ox: eye.ox, oy: eye.oy, look: eye.look, ct: eye.ct, st: eye.st, lat: [sinLat, cosLat],
+        ms, dt: Math.min(100, ms - painted) / 16.7, w: glCanvas.width / dpr, h: glCanvas.height / dpr, dpr, s, ox: eye.ox, oy: eye.oy, look: eye.look, ct: eye.ct, st: eye.st, lat: [sinLat, cosLat],
         horizon: eye.oy + 2 * s * Math.tan((VIEW_ALT / 2) * D), scroll, y: window.scrollY, hand: { x: aimX, y: aimY, on: aimSeen }, star: hover, moon,
       }));
       painted = ms;
