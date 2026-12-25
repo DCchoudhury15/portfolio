@@ -3,12 +3,17 @@ import { Analytics } from "@vercel/analytics/next";
 import "./fonts.css";
 import "./globals.css";
 
-// The letters of the first screen, fetched together with the page.
-const LETTERS = ["/fonts/gloock-basic.woff2", "/fonts/newsreader-basic.woff2", "/fonts/hanken-basic.woff2"];
-
-// The first screen of the home page is laid out first (globals.css, .first), the rest right after it is shown.
+// The home page's first screen comes first: only it is laid out, with the few letters inside the page (first-letters.css).
+// Once its two pictures and the whole fonts are there, or when someone touches the page, the class goes and the rest follows.
 // Not for a visit that starts further down (a link to a section, a reload, the back button): that needs the whole page.
-const FIRST = `var n=performance.getEntriesByType("navigation")[0];if(!location.hash&&n&&n.type==="navigate"){var d=document.documentElement,o=function(){d.classList.remove("first")};d.classList.add("first");try{new PerformanceObserver(o).observe({type:"paint",buffered:true})}catch(e){}addEventListener("DOMContentLoaded",function(){setTimeout(o,300)})}`;
+// The fonts are not announced with <link rel="preload">: Chrome then shows nothing until they arrive or 100 ms have passed.
+const FIRST = `(function(){var d=document.documentElement,n=performance.getEntriesByType("navigation")[0],names=["Gloock","Newsreader","Hanken Grotesk"],
+load=function(more,letter){return Promise.all(names.map(function(f){return document.fonts.load("1em '"+f+more+"'",letter)})).catch(function(){})};
+if(location.pathname!=="/"||location.hash||!n||n.type!=="navigate"){load("","Z");return}
+d.classList.add("first");load(" First","a");var on=["scroll","wheel","touchmove","pointerdown","keydown"],off=function(){d.classList.remove("first");on.forEach(function(e){removeEventListener(e,off)})};
+on.forEach(function(e){addEventListener(e,off,{passive:true})});setTimeout(off,2000);addEventListener("load",off);
+var pics=new Promise(function(r){var k=0;try{new PerformanceObserver(function(l){l.getEntries().forEach(function(e){if(/-first\\.avif|\\/me[-.]/.test(e.name)&&++k===2)r()})}).observe({type:"resource",buffered:true})}catch(e){r()}});
+requestAnimationFrame(function(){setTimeout(function(){Promise.all([load("","Z"),pics]).then(function(){requestAnimationFrame(function(){requestAnimationFrame(off)})})})})})()`;
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://divyanshuchoudhury.vercel.app"),
@@ -35,7 +40,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: FIRST }} />
-        {LETTERS.map((href) => <link key={href} rel="preload" href={href} as="font" type="font/woff2" crossOrigin="anonymous" />)}
       </head>
       <body>
         {children}

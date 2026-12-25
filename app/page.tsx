@@ -1,7 +1,8 @@
+import "./first-letters.css";
 import Nav from "@/components/Nav";
 import NightSky from "@/components/NightSky";
 import OwlTree from "@/components/OwlTree";
-import HeroPainting from "@/components/Hero";
+import HeroPainting, { PHOTO } from "@/components/Hero";
 import RocksEnd from "@/components/RocksEnd";
 import Sleeve from "@/components/Sleeve";
 import TopArtists from "@/components/TopArtists";
@@ -29,7 +30,7 @@ export default async function Home() {
         <HeroPainting />
         <div className="wrap">
           <picture style={{ display: "contents" }}>
-            <source type="image/avif" srcSet="/me-540.avif 540w, /me-720.avif 720w" sizes="(max-width: 600px) 180px, clamp(220px, 25vw, 360px)" />
+            <source type="image/avif" srcSet={PHOTO.srcSet} sizes={PHOTO.sizes} />
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img className="hero-photo" src="/me.webp" alt="Divyanshu Choudhury" width={720} height={758} fetchPriority="high" />
           </picture>

@@ -2,10 +2,16 @@
    License, see public/fonts/OFL.txt). The "basic" files hold the letters of English text in the weights in use;
    the others load only when a page has rarer letters. Browsers keep them for a year (next.config.ts),
    so give a changed file a new name. */
+/* The "First" ones hold only the letters of the home page's first screen and come inside that page (first-letters.css). */
 :root {
-  --font-display: "Gloock", "Gloock Fallback";
-  --font-body: "Newsreader", "Newsreader Fallback";
-  --font-ui: "Hanken Grotesk", "Hanken Grotesk Fallback";
+  --font-display: "Gloock", "Gloock First", "Gloock Fallback";
+  --font-body: "Newsreader", "Newsreader First", "Newsreader Fallback";
+  --font-ui: "Hanken Grotesk", "Hanken Grotesk First", "Hanken Grotesk Fallback";
+}
+:root.first {
+  --font-display: "Gloock First", "Gloock", "Gloock Fallback";
+  --font-body: "Newsreader First", "Newsreader", "Newsreader Fallback";
+  --font-ui: "Hanken Grotesk First", "Hanken Grotesk", "Hanken Grotesk Fallback";
 }
 @font-face { font-family: "Gloock"; font-style: normal; font-weight: 400; font-display: swap; src: url(/fonts/gloock-basic.woff2) format("woff2"); unicode-range: U+20-7E, U+A0, U+A9, U+AB, U+B0, U+B7, U+BB, U+D7, U+2013-2014, U+2018-2019, U+201C-201D, U+2022, U+2026, U+2191, U+2193, U+2212; }
 @font-face { font-family: "Newsreader"; font-style: italic; font-weight: 400 600; font-display: swap; src: url(/fonts/newsreader-italic-basic.woff2) format("woff2"); unicode-range: U+20-7E, U+A0, U+A9, U+AB, U+B0, U+B7, U+BB, U+D7, U+2013-2014, U+2018-2019, U+201C-201D, U+2022, U+2026, U+2191, U+2193, U+2212; }

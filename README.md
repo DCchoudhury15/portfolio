@@ -109,6 +109,7 @@ app/api/blog-auth/        sign in with GitHub for the live editor (lib/blogAuth.
 content/blog/             the posts
 lib/content.ts            every piece of text on the site
 lib/lightshow.ts          WebGL light-show shader
+app/first-letters.css    the few letters of the home page's first screen (scripts/first-letters.py; run it after a change of the hero's words)
 lib/sky.json              precomputed birth-night sky (scripts/build-sky.mjs)
 lib/blogSky.ts            the backgrounds of the blog, drawn by the next three files
 lib/starChart.ts          tech: the star chart, with lines from lib/constellations.json (scripts/build-sky.mjs)
