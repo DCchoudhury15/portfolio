@@ -36,7 +36,7 @@ export default function LivingPainting({ p, className, alt, speed = 1, eager = f
         <source type="image/avif" srcSet={p.src.replace(".jpg", ".avif")} />
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img ref={img} className={className} src={p.src} alt={alt} title={alt ? `${p.title}, ${p.artist}, ${p.year}` : undefined}
-          loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "high" : "low"} decoding="async" style={{ objectPosition: p.focus, visibility: live ? "hidden" : undefined, ...(p.tiny && { background: `url(${p.tiny}) ${p.focus} / cover` }) }} />
+          loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "auto" : "low"} decoding="async" style={{ objectPosition: p.focus, visibility: live ? "hidden" : undefined }} />
       </picture>
       <span ref={place} aria-hidden="true" style={{ display: "contents" }} />
     </>
