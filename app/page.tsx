@@ -12,6 +12,7 @@ import { about, gsoc, mergedPrsUrl, profile, projects, rig } from "@/lib/content
 import { contributions } from "@/lib/contributions";
 import VisitorCount from "@/components/VisitorCount";
 import CoffeeLink from "@/components/CoffeeLink";
+import NextVisit from "@/components/NextVisit";
 import { LIGHT } from "@/lib/lightPictures";
 
 const ext = { target: "_blank", rel: "noopener" } as const;
@@ -25,6 +26,7 @@ export default async function Home() {
     <>
       <NightSky />
       <OwlTree />
+      <NextVisit />
       <Nav />
 
       <header className="hero" id="top">

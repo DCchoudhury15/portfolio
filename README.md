@@ -111,6 +111,7 @@ lib/content.ts            every piece of text on the site
 lib/lightshow.ts          WebGL light-show shader
 app/first-letters.css    the few letters of the home page's first screen (scripts/first-letters.py; run it after a change of the hero's words)
 lib/lightPictures.ts     light copies of the hero's painting and photo, inside the page (make them again after a change of either picture)
+public/sw.js             keeps the home page in the browser for the next visit. After a push, people who were here before see the old page once more, a reload shows the new one
 lib/sky.json              precomputed birth-night sky (scripts/build-sky.mjs)
 lib/blogSky.ts            the backgrounds of the blog, drawn by the next three files
 lib/starChart.ts          tech: the star chart, with lines from lib/constellations.json (scripts/build-sky.mjs)
