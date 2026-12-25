@@ -28,8 +28,11 @@ export default async function Home() {
       <header className="hero" id="top">
         <HeroPainting />
         <div className="wrap">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img className="hero-photo" src="/me.webp" alt="Divyanshu Choudhury" width={720} height={758} />
+          <picture style={{ display: "contents" }}>
+            <source type="image/avif" srcSet="/me-540.avif 540w, /me-720.avif 720w" sizes="(max-width: 600px) 180px, clamp(220px, 25vw, 360px)" />
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img className="hero-photo" src="/me.webp" alt="Divyanshu Choudhury" width={720} height={758} fetchPriority="high" />
+          </picture>
           <div className="kicker ui">
             <b>{profile.role}</b>
             <a className="place" href={profile.locationMap} {...ext} title="Jabalpur on Google Maps">{profile.location}</a>
