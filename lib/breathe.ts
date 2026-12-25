@@ -11,3 +11,9 @@ export function breather() {
     since = performance.now();
   };
 }
+
+/** Does something that can wait: once the page has loaded and the browser has nothing else to do. */
+export function idle(work: () => void) {
+  const then = () => { if ("requestIdleCallback" in window) requestIdleCallback(work, { timeout: 1200 }); else setTimeout(work, 300); };
+  if (document.readyState === "complete") then(); else addEventListener("load", then, { once: true });
+}

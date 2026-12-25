@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { breather } from "@/lib/breathe";
+import { breather, idle } from "@/lib/breathe";
 import { needleBox } from "@/lib/needles";
 import { hatchOwl, type Perch } from "@/lib/owlRunner";
 import OwlSpot from "@/components/OwlSpot";
@@ -263,8 +263,9 @@ export default function OwlTree() {
   useEffect(() => {
     const main = document.querySelector("main"), hero = document.querySelector(".hero");
     if (!main) return;
-    let last = "", gone = false;
+    let last = "", gone = false, open = false;
     const build = async () => {
+      if (!open) return;
       const size = innerWidth < 1100 ? SMALL : WIDE;
       const top = Math.round(hero ? hero.getBoundingClientRect().bottom + scrollY : 0);
       const height = Math.round(main.getBoundingClientRect().bottom + scrollY) - top;
@@ -289,11 +290,16 @@ export default function OwlTree() {
       const perches = spots.map((p) => ({ x: p.x * size.k, y: p.y * size.k, ledge: p.ledge && { thick: p.ledge.thick * size.k, slope: p.ledge.slope } }));
       setTree({ top, height, size, strips: art, perches });
     };
-    build();
+    // It begins below the first screen, so it waits until that one is there, with its letters (they set
+    // how long the page is), or until someone scrolls.
+    const begin = () => { if (open || gone) return; open = true; removeEventListener("scroll", begin); build(); };
+    const soon = setTimeout(begin, 2500);
+    document.fonts.ready.then(() => { if (!gone) idle(begin); });
+    addEventListener("scroll", begin, { passive: true });
     const ro = new ResizeObserver(build);
     ro.observe(main);
     addEventListener("resize", build);
-    return () => { gone = true; ro.disconnect(); removeEventListener("resize", build); };
+    return () => { gone = true; clearTimeout(soon); ro.disconnect(); removeEventListener("scroll", begin); removeEventListener("resize", build); };
   }, []);
 
   // The owl lives on the branches: it stays put while its branch is comfortably on screen,

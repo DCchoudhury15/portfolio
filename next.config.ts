@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // The styles come inside the page itself, so the first words do not wait for a second trip.
+  experimental: { inlineCss: true },
   // The comment box (giscus) runs on giscus.app and loads the blog's colours from this file.
   // Old addresses of posts that were renamed, so links shared earlier still work.
   async redirects() {
