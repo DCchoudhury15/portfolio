@@ -2,19 +2,32 @@ import type { Flow, Look, Pointer, Room, Says } from "@/lib/livingPainting";
 import type { Order, Word } from "@/lib/paintingWorker";
 
 // The page's side of a moving painting: it makes the canvas, and passes on what happens on the page (its size,
-// the pointer, whether anyone can see it). The painting itself is worked out and drawn in a worker, one for
-// all of them, so the page stays free to scroll. Browsers that cannot do that draw it on the page.
+// the pointer, whether anyone can see it). The painting itself is worked out and drawn in a worker, so the
+// page stays free to scroll. Browsers that cannot do that draw it on the page.
 
-let studio: Promise<Worker | null> | null = null, count = 0;
-function openStudio() {
-  return (studio ??= new Promise((give) => {
+// Chrome lets one worker keep four WebGL canvases, and takes the oldest away when there is a fifth. So a
+// worker gets three paintings at most, and the next one opens another worker.
+const EACH = 3;
+type Studio = { worker: Promise<Worker | null>; busy: number };
+const studios: Studio[] = [];
+let count = 0;
+
+function openWorker(): Promise<Worker | null> {
+  return new Promise((give) => {
     if (typeof Worker === "undefined" || !("transferControlToOffscreen" in HTMLCanvasElement.prototype)) return give(null);
     try {
       const worker = new Worker(new URL("./paintingWorker.ts", import.meta.url), { type: "module" });
       worker.addEventListener("message", (e: MessageEvent<Word>) => { const ok = "can" in e.data && e.data.can; if (!ok) worker.terminate(); give(ok ? worker : null); }, { once: true });
       worker.addEventListener("error", () => give(null), { once: true });
     } catch { give(null); }
-  }));
+  });
+}
+/** A place in a worker for one painting. Whoever takes it gives it back with busy--. */
+function takePlace(): Studio {
+  let studio = studios.find((s) => s.busy < EACH);
+  if (!studio) studios.push((studio = { worker: openWorker(), busy: 0 }));
+  studio.busy++;
+  return studio;
 }
 
 /** Starts a painting in the worker, and gives the same controls as one on the page. */
@@ -48,7 +61,8 @@ export function flowPainting(canvas: HTMLCanvasElement, img: HTMLImageElement, l
     // Exactly as large as its dots are on screen: stretched by even half a dot it would be soft.
     size: (width, height) => { canvas.style.width = `${width}px`; canvas.style.height = `${height}px`; },
   };
-  openStudio().then(async (worker) => {
+  const place = takePlace();
+  place.worker.then(async (worker) => {
     if (gone) return;
     const all: Look = { ...look, still };
     if (worker) flow = paintInWorker(worker, canvas, img.currentSrc || img.src, room(), all, says);
@@ -88,5 +102,5 @@ export function flowPainting(canvas: HTMLCanvasElement, img: HTMLImageElement, l
     addEventListener("pointerup", onLift, often); addEventListener("pointercancel", onLift, often);
     root.addEventListener("pointerleave", onLeave, often);
   }
-  return () => { gone = true; quiet.abort(); io.disconnect(); clearTimeout(t); removeEventListener("resize", onResize); flow?.stop(); };
+  return () => { gone = true; quiet.abort(); io.disconnect(); clearTimeout(t); removeEventListener("resize", onResize); flow?.stop(); place.busy--; };
 }
