@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { breather, idle } from "@/lib/breathe";
-import { hatchOwl, type Perch } from "@/lib/owlRunner";
+import type { OwlOptions, Perch } from "@/lib/owlRunner";
 import type { Piece } from "@/lib/treeArt";
 import { BAND, SMALL, W, WIDE, type Size } from "@/lib/treeSizes";
 import OwlSpot from "@/components/OwlSpot";
@@ -138,7 +138,8 @@ export default function OwlTree() {
     const owl = owlRef.current, hit = hitRef.current;
     if (!tree || !owl || !hit || !tree.perches.length) return;
     const tall = tree.size.owl;
-    const run = hatchOwl({
+    let gone = false, stop = () => {};
+    const fly: OwlOptions = {
       owl, hit, size: tall,
       perches: () => tree.perches,
       choose: (perches, current) => {
@@ -157,8 +158,9 @@ export default function OwlTree() {
         return perches.map((p, i) => ({ p, i })).filter(({ p, i }) => i !== current && p.y > top + tall * 1.1 && p.y < top + h * 0.9).map(({ i }) => i);
       },
       side: () => -1, // always out over the page, away from the trunk
-    });
-    return run.stop;
+    };
+    import("@/lib/owlRunner").then(({ hatchOwl }) => { if (!gone) stop = hatchOwl(fly).stop; }).catch(() => {});
+    return () => { gone = true; stop(); };
   }, [tree]);
 
   if (!tree) return null;
