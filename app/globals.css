@@ -139,6 +139,8 @@ section.block { padding-block: 120px 0; }
 .records { display: grid; gap: 72px; }
 /* The paintings spread past their column; anything that reaches the page edge is cut there, not at the column. */
 main { overflow-x: clip; }
+/* For the very first picture of the page only (app/layout.tsx): what lies below the first screen comes right after. */
+.first .hero ~ main { content-visibility: hidden; contain-intrinsic-size: auto 100vh; }
 .record { position: relative; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 48px; align-items: center; }
 /* No cards: everything sits straight on the sky, with one clean fading line between projects. */
 .record + .record::after { content: ""; position: absolute; left: 0; right: 0; top: -36px; height: 1px; background: var(--fade-line); }
