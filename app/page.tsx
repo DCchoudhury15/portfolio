@@ -12,6 +12,7 @@ import { about, gsoc, mergedPrsUrl, profile, projects, rig } from "@/lib/content
 import { contributions } from "@/lib/contributions";
 import VisitorCount from "@/components/VisitorCount";
 import CoffeeLink from "@/components/CoffeeLink";
+import { LIGHT } from "@/lib/lightPictures";
 
 const ext = { target: "_blank", rel: "noopener" } as const;
 
@@ -53,6 +54,7 @@ export default async function Home() {
           </div>
         </div>
       </header>
+      <style dangerouslySetInnerHTML={{ __html: LIGHT }} />
 
       <main>
         <section className="block wrap" id="about" aria-labelledby="about-h">
