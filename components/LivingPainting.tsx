@@ -25,9 +25,13 @@ export default function LivingPainting({ p, className, alt, speed = 1, eager = f
 
   return (
     <>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img ref={img} className={className} src={p.src} alt={alt} title={alt ? `${p.title}, ${p.artist}, ${p.year}` : undefined}
-        loading={eager ? "eager" : "lazy"} decoding="async" style={{ objectPosition: p.focus, visibility: live ? "hidden" : undefined }} />
+      <picture style={{ display: "contents" }}>
+        {p.tall && <source type="image/avif" media="(max-aspect-ratio: 3/5)" srcSet={p.tall} />}
+        <source type="image/avif" srcSet={p.src.replace(".jpg", ".avif")} />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img ref={img} className={className} src={p.src} alt={alt} title={alt ? `${p.title}, ${p.artist}, ${p.year}` : undefined}
+          loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "high" : undefined} decoding="async" style={{ objectPosition: p.focus, visibility: live ? "hidden" : undefined }} />
+      </picture>
       <canvas ref={canvas} className={className} aria-hidden="true" style={{ visibility: live ? undefined : "hidden" }} />
     </>
   );

@@ -66,6 +66,29 @@ const STROKE_VERT = `attribute vec2 aPos; attribute vec3 aCol; uniform vec2 uSiz
 void main(){ vCol = aCol; gl_Position = vec4(aPos.x / uSize.x * 2.0 - 1.0, 1.0 - aPos.y / uSize.y * 2.0, 0.0, 1.0); }`;
 const STROKE_FRAG = `precision mediump float; varying vec3 vCol; void main(){ gl_FragColor = vec4(vCol, 0.95); }`;
 
+// The most dots one painting is drawn with, however large the screen.
+const MAX_DOTS = 2.6e6;
+
+/**
+ * The part of the painting that covers a box of this size, scaled to it. The browser does that beside the
+ * page's own work where it can.
+ */
+async function cover(img: HTMLImageElement, w: number, h: number, focus: [number, number]): Promise<ImageBitmap | HTMLCanvasElement> {
+  const iw = img.naturalWidth, ih = img.naturalHeight, k = Math.max(w / iw, h / ih), sw = w / k, sh = h / k;
+  const sx = (iw - sw) * focus[0], sy = (ih - sh) * focus[1];
+  let bitmap: ImageBitmap | null = null;
+  try {
+    bitmap = await createImageBitmap(img, Math.round(sx), Math.round(sy), Math.round(sw), Math.round(sh), { resizeWidth: w, resizeHeight: h, resizeQuality: "high" });
+  } catch {} // an older browser: the canvas below does it
+  if (bitmap?.width === w && bitmap.height === h) return bitmap;
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  const ctx = c.getContext("2d")!;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
+  return c;
+}
+
 /** Starts building a program. The browser does that in the background; built() waits for it. */
 function program(gl: WebGLRenderingContext, vert: string, frag: string) {
   const prog = gl.createProgram()!;
@@ -167,23 +190,37 @@ async function startPainting(canvas: HTMLCanvasElement, img: HTMLImageElement, f
   // pixel per CSS pixel at most (and at most 1100 across): the paint is soft, and it keeps the work
   // small. Small ones, on phones, get up to two per CSS pixel (about 720 across at most), because a
   // phone screen has two or three pixels for each one and would show them blurred.
-  let turn = 0;
+  // The canvas itself has the full number of dots, so the painting and the strokes are drawn sharp; only
+  // the working out happens on the smaller copy.
+  let turn = 0, fitted = "";
   const fit = async () => {
-    const mine = ++turn, box = canvas.getBoundingClientRect();
+    // The plain picture lies in the same place. Its own size, without the slow drift it may have.
+    const at = getComputedStyle(img), box = { width: parseFloat(at.width) || 1, height: parseFloat(at.height) || 1 };
+    const now = `${box.width}:${box.height}:${devicePixelRatio}`;
+    if (now === fitted) return; // on a phone the address bar comes and goes while scrolling; the painting stays
+    fitted = now;
+    const mine = ++turn;
     const long = Math.max(box.width, box.height, 1);
     const k0 = Math.min(1100 / long, Math.max(1, Math.min(window.devicePixelRatio || 1, 2, 720 / long))), k1 = Math.max(1, k0);
     const nw = Math.max(2, Math.round(box.width * k0)), nh = Math.max(2, Math.round(box.height * k0));
     base.width = nw; base.height = nh;
-    const k = Math.max(nw / img.naturalWidth, nh / img.naturalHeight);
-    const dw = img.naturalWidth * k, dh = img.naturalHeight * k;
-    bctx.drawImage(img, (nw - dw) * focus[0], (nh - dh) * focus[1], dw, dh);
+    // As many dots as the screen has, up to two for each CSS pixel, and not many more than the scan has.
+    const scan = Math.min(img.naturalWidth / box.width, img.naturalHeight / box.height);
+    const dots = Math.max(k0, Math.min(window.devicePixelRatio || 1, 2, scan * 1.4, Math.sqrt(MAX_DOTS / (box.width * box.height))));
+    const cw = Math.ceil(box.width * dots - 0.01), ch = Math.ceil(box.height * dots - 0.01);
+    const small = await cover(img, nw, nh, focus), full = await cover(img, cw, ch, focus);
+    bctx.drawImage(small, 0, 0);
     const px = bctx.getImageData(0, 0, nw, nh).data, found = await strokeField(px, nw, nh, Math.round(4 * k1));
     if (mine !== turn || gone()) return; // the window has changed again in the meantime
     // From here on everything happens at once, so the canvas never shows half a painting.
-    dense = k1; w = canvas.width = nw; h = canvas.height = nh; pixels = px; field = found;
-    gl.viewport(0, 0, w, h);
+    dense = k1; w = nw; h = nh; pixels = px; field = found;
+    canvas.width = cw; canvas.height = ch;
+    // Exactly as large as its dots are on screen: stretched by even half a dot it would be soft.
+    canvas.style.width = `${cw / dots}px`; canvas.style.height = `${ch / dots}px`;
+    gl.viewport(0, 0, cw, ch);
     gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, base);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, full);
+    for (const copy of [small, full]) if ("close" in copy) copy.close();
     drawFade(1);
     n = Math.min(MAX_STROKES, Math.round(((w * h) / (AREA_PER_STROKE * dense * dense)) * Math.min(1, 0.4 + 0.6 * vivid)));
     x = new Float32Array(n); y = new Float32Array(n); vx = new Float32Array(n); vy = new Float32Array(n); life = new Float32Array(n);
