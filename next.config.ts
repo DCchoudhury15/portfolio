@@ -12,7 +12,13 @@ const nextConfig: NextConfig = {
     ];
   },
   async headers() {
-    return [{ source: "/giscus-theme.css", headers: [{ key: "Access-Control-Allow-Origin", value: "https://giscus.app" }] }];
+    const keep = (source: string, value: string) => ({ source, headers: [{ key: "Cache-Control", value }] });
+    return [
+      { source: "/giscus-theme.css", headers: [{ key: "Access-Control-Allow-Origin", value: "https://giscus.app" }] },
+      keep("/fonts/:file*", "public, max-age=31536000, immutable"),
+      // Pictures and models: kept for a day, then still shown at once while the browser looks for a newer one.
+      ...["/paintings/:file*", "/gorge/:file*", "/:file(me.*|owl\\.bin)"].map((s) => keep(s, "public, max-age=86400, stale-while-revalidate=2592000")),
+    ];
   },
 };
 

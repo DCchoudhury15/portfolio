@@ -1,11 +1,10 @@
 import type { Metadata, Viewport } from "next";
-import { Gloock, Hanken_Grotesk, Newsreader } from "next/font/google";
 import { Analytics } from "@vercel/analytics/next";
+import "./fonts.css";
 import "./globals.css";
 
-const display = Gloock({ weight: "400", subsets: ["latin"], variable: "--font-display", display: "swap" });
-const body = Newsreader({ subsets: ["latin"], style: ["normal", "italic"], variable: "--font-body", display: "swap" });
-const ui = Hanken_Grotesk({ subsets: ["latin"], weight: ["400", "500", "600"], variable: "--font-ui", display: "swap" });
+// The letters of the first screen, fetched together with the page.
+const LETTERS = ["/fonts/gloock.woff2", "/fonts/newsreader.woff2", "/fonts/hanken.woff2"];
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://divyanshuchoudhury.vercel.app"),
@@ -29,7 +28,10 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${display.variable} ${body.variable} ${ui.variable}`}>
+    <html lang="en">
+      <head>
+        {LETTERS.map((href) => <link key={href} rel="preload" href={href} as="font" type="font/woff2" crossOrigin="anonymous" />)}
+      </head>
       <body>
         {children}
         {/* Private visitor stats in the Vercel dashboard (no cookies); see README, "Visitors". */}
