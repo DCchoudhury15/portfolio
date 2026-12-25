@@ -6,6 +6,8 @@
  * on a page, and the others need them all.)
  */
 
+import { pen, sheet } from "@/lib/sheet";
+
 const SHADES = [[3, 4, 3], [4, 5, 4], [6, 9, 7]]; // near-black greens, darkest first
 // The same with steps in between, as numbers that can be written into a picture.
 const tones = Array.from({ length: 17 }, (_, i) => [0, 1, 2].reduce((all, c) => {
@@ -26,8 +28,7 @@ export function needleBox() {
     /** Gives a function that shows the needles from one height on, always on the same canvas. Sizes are
         in pixels, and `scale` pixels are one unit of the needles. */
     brush(width: number, height: number, scale: number) {
-      const canvas = document.createElement("canvas"), ctx = canvas.getContext("2d")!;
-      canvas.width = width; canvas.height = height;
+      const canvas = sheet(width, height), ctx = pen(canvas);
       // How much of each pixel is covered, and which shade it has there (times the cover).
       const image = ctx.createImageData(width, height), pixels = new Uint32Array(image.data.buffer);
       const cover = new Float32Array(width * height), ink = new Float32Array(width * height);

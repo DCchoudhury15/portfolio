@@ -6,7 +6,7 @@
 export function breather() {
   let since = performance.now();
   return async () => {
-    if (document.hidden || performance.now() - since < 5) return;
+    if ((typeof document !== "undefined" && document.hidden) || performance.now() - since < 5) return;
     await new Promise<void>((done) => setTimeout(done));
     since = performance.now();
   };

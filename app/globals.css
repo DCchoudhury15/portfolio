@@ -72,6 +72,9 @@ body { position: relative; overflow-x: clip; }
 .nav ul a { text-decoration: none; color: var(--text); font-weight: 600; text-shadow: 0 1px 2px rgba(0, 0, 0, .9), 0 0 12px rgba(0, 0, 0, .75); transition: color .2s; }
 .nav ul a:hover { color: var(--gold); }
 
+/* The other files of a picture are no boxes of their own; in a grid they would each take a row. */
+picture > source { display: none; }
+
 /* ---------- Hero ---------- */
 .hero { position: relative; overflow: hidden; min-height: clamp(560px, 92vh, 900px); display: grid; align-items: end; }
 /* The moving pictures are lit onto the sky: dark parts let the stars through and the edges dissolve. */
@@ -144,11 +147,11 @@ main { overflow-x: clip; }
 .sleeve { position: relative; aspect-ratio: 4 / 3; max-width: 100%; }
 /* A rectangle whose edges fade away completely into the sky; it spreads past its column so the fade has room. */
 .sleeve img, .sleeve canvas { position: absolute; inset: -14%; width: 128%; height: 128%; display: block; object-fit: cover; pointer-events: none; -webkit-mask-image: linear-gradient(to right, transparent, rgba(0,0,0,.08) 8%, rgba(0,0,0,.3) 17%, rgba(0,0,0,.65) 26%, #000 36%, #000 64%, rgba(0,0,0,.65) 74%, rgba(0,0,0,.3) 83%, rgba(0,0,0,.08) 92%, transparent), linear-gradient(to bottom, transparent, rgba(0,0,0,.08) 8%, rgba(0,0,0,.3) 17%, rgba(0,0,0,.65) 26%, #000 36%, #000 64%, rgba(0,0,0,.65) 74%, rgba(0,0,0,.3) 83%, rgba(0,0,0,.08) 92%, transparent); -webkit-mask-composite: source-in; mask-image: linear-gradient(to right, transparent, rgba(0,0,0,.08) 8%, rgba(0,0,0,.3) 17%, rgba(0,0,0,.65) 26%, #000 36%, #000 64%, rgba(0,0,0,.65) 74%, rgba(0,0,0,.3) 83%, rgba(0,0,0,.08) 92%, transparent), linear-gradient(to bottom, transparent, rgba(0,0,0,.08) 8%, rgba(0,0,0,.3) 17%, rgba(0,0,0,.65) 26%, #000 36%, #000 64%, rgba(0,0,0,.65) 74%, rgba(0,0,0,.3) 83%, rgba(0,0,0,.08) 92%, transparent); mask-composite: intersect; animation: drift 40s ease-in-out infinite alternate; transition: filter .6s; }
-/* The moving canvases already move; only the still image fallback drifts. */
-.sleeve canvas, canvas.hero-painting { animation: none; }
+/* The moving canvases already move, and enlarged they would be soft; only the still image fallback drifts. */
+.sleeve canvas, .hero canvas.hero-painting { animation: none; }
 .record:hover .sleeve img, .record:hover .sleeve canvas { filter: brightness(1.12); }
 /* The paintings drift slowly, like the sky behind them. */
-@keyframes drift { from { transform: scale(1.04) translate(0, 0); } to { transform: scale(1.12) translate(-2%, -1.5%); } }
+@keyframes drift { from { transform: none; } to { transform: scale(1.12) translate(-2%, -1.5%); } }
 .record .info { display: grid; gap: 16px; min-width: 0; }
 .record .no { font: italic 400 18px/1 var(--body); color: var(--gold); }
 .record h3 { margin: 0; font: 400 clamp(34px, 4vw, 52px)/1 var(--display); letter-spacing: -.01em; }
@@ -286,7 +289,7 @@ main { overflow-x: clip; }
   /* Phones: the photo large and centred on its own row, everything else full width below. */
   .hero .wrap { grid-template-columns: minmax(0, 1fr); padding-block: 84px 40px; }
   .hero .wrap > * { grid-column: 1; }
-  .hero .hero-photo { grid-row: auto; justify-self: start; width: min(44vw, 180px); margin: 0; }
+  .hero .hero-photo { grid-area: auto / 1; justify-self: start; width: min(44vw, 180px); margin: 0; }
   .hero .kicker { flex-direction: column; gap: 4px; }
 
   /* Projects: a small square cover beside the title, like a track in a music app,

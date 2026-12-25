@@ -5,6 +5,7 @@
 // along those directions and leave trails that slowly melt back into the painting.
 
 import { breather } from "@/lib/breathe";
+import { pen, sheet, type Sheet } from "@/lib/sheet";
 
 type Field = { cols: number; rows: number; cell: number; dx: Float32Array; dy: Float32Array };
 
@@ -69,23 +70,24 @@ const STROKE_FRAG = `precision mediump float; varying vec3 vCol; void main(){ gl
 // The most dots one painting is drawn with, however large the screen.
 const MAX_DOTS = 2.6e6;
 
+/** The scan of a painting, opened. */
+export type Scan = { image: HTMLImageElement | ImageBitmap; width: number; height: number };
+
 /**
  * The part of the painting that covers a box of this size, scaled to it. The browser does that beside the
  * page's own work where it can.
  */
-async function cover(img: HTMLImageElement, w: number, h: number, focus: [number, number]): Promise<ImageBitmap | HTMLCanvasElement> {
-  const iw = img.naturalWidth, ih = img.naturalHeight, k = Math.max(w / iw, h / ih), sw = w / k, sh = h / k;
+async function cover(scan: Scan, w: number, h: number, focus: [number, number]): Promise<ImageBitmap | Sheet> {
+  const { image, width: iw, height: ih } = scan, k = Math.max(w / iw, h / ih), sw = w / k, sh = h / k;
   const sx = (iw - sw) * focus[0], sy = (ih - sh) * focus[1];
   let bitmap: ImageBitmap | null = null;
   try {
-    bitmap = await createImageBitmap(img, Math.round(sx), Math.round(sy), Math.round(sw), Math.round(sh), { resizeWidth: w, resizeHeight: h, resizeQuality: "high" });
+    bitmap = await createImageBitmap(image, Math.round(sx), Math.round(sy), Math.round(sw), Math.round(sh), { resizeWidth: w, resizeHeight: h, resizeQuality: "high" });
   } catch {} // an older browser: the canvas below does it
   if (bitmap?.width === w && bitmap.height === h) return bitmap;
-  const c = document.createElement("canvas");
-  c.width = w; c.height = h;
-  const ctx = c.getContext("2d")!;
+  const c = sheet(w, h), ctx = pen(c);
   ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
+  ctx.drawImage(image, sx, sy, sw, sh, 0, 0, w, h);
   return c;
 }
 
@@ -105,30 +107,46 @@ async function built(gl: WebGLRenderingContext, progs: WebGLProgram[]) {
   return progs.every((p) => gl.getProgramParameter(p, gl.LINK_STATUS));
 }
 
+/** The room the painting has on the page, in CSS pixels, and the dots per pixel of the screen. */
+export type Room = { width: number; height: number; dpr: number };
+/** The pointer over the painting: how far from its left and top edge (0 to 1), and how wide the painting is. */
+export type Pointer = { x: number; y: number; width: number } | null;
+/** focus: the part that stays in view when it is cropped. vivid: see `strokes` in lib/paintings.ts.
+    still: for people who want less motion. */
+export type Look = { focus: [number, number]; speed: number; vivid: number; still: boolean };
+/** What the page wants to hear: the painting is on the canvas; the canvas should be this large; it is gone. */
+export type Says = { ready: () => void; size: (width: number, height: number) => void; lost: () => void };
+export type Flow = { fit: (room: Room) => void; point: (p: Pointer) => void; show: (seen: boolean) => void; stop: () => void };
+
 /**
  * Starts the moving painting on a canvas. Everything is drawn by the GPU: each step fades the
  * canvas a little back towards the painting, then draws every moving stroke in one call.
- * Getting ready happens in small steps, so scrolling stays smooth; onReady is called when the
- * painting is on the canvas (never without WebGL). Returns a stop function.
+ * It knows nothing of the page, so it can run in a worker (lib/paintingWorker.ts). Getting ready happens in
+ * small steps. Without WebGL it never says that it is ready, and the plain picture stays.
  */
-export function flowPainting(canvas: HTMLCanvasElement, img: HTMLImageElement, focus: [number, number], speed: number, onReady: () => void, vivid = 1) {
-  let gone = false, stop = () => {};
-  startPainting(canvas, img, focus, speed, onReady, vivid, () => gone).then((s) => { if (gone) s?.(); else if (s) stop = s; }).catch(() => {}); // then the plain picture stays
-  return () => { gone = true; stop(); };
+export function startPainting(canvas: Sheet, open: () => Promise<Scan>, room: Room, look: Look, says: Says): Flow {
+  const flow: Flow = { fit: () => {}, point: () => {}, show: () => {}, stop: () => {} };
+  let gone = false, seen = true, end = () => {};
+  const mine: Flow = {
+    fit: (r) => { room = r; flow.fit(r); }, point: (p) => flow.point(p), show: (s) => { seen = s; flow.show(s); },
+    stop: () => { gone = true; end(); },
+  };
+  paint(canvas, open, () => room, look, says, () => gone, flow, () => seen).then((e) => { if (gone) e?.(); else if (e) end = e; }).catch(() => {});
+  return mine;
 }
 
-async function startPainting(canvas: HTMLCanvasElement, img: HTMLImageElement, focus: [number, number], speed: number, onReady: () => void, vivid: number, gone: () => boolean) {
+async function paint(canvas: Sheet, open: () => Promise<Scan>, room: () => Room, look: Look, says: Says, gone: () => boolean, flow: Flow, seen: () => boolean) {
   // Weaker strokes (vivid below 1) leave more of the painting clear: fewer of them, thinner,
   // closer to the paint's own colour, and quicker to melt away.
+  const { focus, speed, vivid } = look;
   const gain = 1 + 0.12 * vivid, strokeWidth = WIDTH * (0.7 + 0.3 * vivid), fadeRate = FADE / (0.45 + 0.55 * vivid);
-  const gl = canvas.getContext("webgl", { alpha: false, antialias: true, preserveDrawingBuffer: true });
+  const gl = canvas.getContext("webgl", { alpha: false, antialias: true, preserveDrawingBuffer: true }) as WebGLRenderingContext | null;
   if (!gl) return null;
+  const free = () => gl.getExtension("WEBGL_lose_context")?.loseContext();
   const fade = program(gl, FADE_VERT, FADE_FRAG), strokes = program(gl, STROKE_VERT, STROKE_FRAG);
-  await img.decode().catch(() => {});
-  if (!(await built(gl, [fade, strokes])) || gone()) return null;
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const base = document.createElement("canvas");
-  const bctx = base.getContext("2d", { willReadFrequently: true })!;
+  let first: Promise<Scan> | null = open(); // fetched while the GPU gets ready
+  first.catch(() => {});
+  if (!(await built(gl, [fade, strokes])) || gone()) { free(); return null; }
 
   const quad = gl.createBuffer(), lines = gl.createBuffer(), tex = gl.createTexture();
   gl.bindBuffer(gl.ARRAY_BUFFER, quad);
@@ -150,9 +168,8 @@ async function startPainting(canvas: HTMLCanvasElement, img: HTMLImageElement, f
   let n = 0, x = new Float32Array(0), y = new Float32Array(0), vx = new Float32Array(0), vy = new Float32Array(0), life = new Float32Array(0);
   let col = new Float32Array(0), verts = new Float32Array(0);
 
-  // The pointer, in window coordinates, and where it sits on this canvas (in canvas pixels).
-  // Paint within `reach` of it speeds up.
-  let pointerX = 0, pointerY = 0, pointerOn = false;
+  // Where the pointer sits on this canvas (in canvas pixels). Paint within `reach` of it speeds up.
+  let pointer: Pointer = null;
   let swirlX = 0, swirlY = 0, reach = 0;
 
   const spawn = (i: number) => {
@@ -194,29 +211,29 @@ async function startPainting(canvas: HTMLCanvasElement, img: HTMLImageElement, f
   // the working out happens on the smaller copy.
   let turn = 0, fitted = "";
   const fit = async () => {
-    // The plain picture lies in the same place. Its own size, without the slow drift it may have.
-    const at = getComputedStyle(img), box = { width: parseFloat(at.width) || 1, height: parseFloat(at.height) || 1 };
-    const now = `${box.width}:${box.height}:${devicePixelRatio}`;
+    const box = room(), dpr = box.dpr || 1, now = `${box.width}:${box.height}:${dpr}`;
     if (now === fitted) return; // on a phone the address bar comes and goes while scrolling; the painting stays
     fitted = now;
     const mine = ++turn;
     const long = Math.max(box.width, box.height, 1);
-    const k0 = Math.min(1100 / long, Math.max(1, Math.min(window.devicePixelRatio || 1, 2, 720 / long))), k1 = Math.max(1, k0);
+    const k0 = Math.min(1100 / long, Math.max(1, Math.min(dpr, 2, 720 / long))), k1 = Math.max(1, k0);
     const nw = Math.max(2, Math.round(box.width * k0)), nh = Math.max(2, Math.round(box.height * k0));
-    base.width = nw; base.height = nh;
     // As many dots as the screen has, up to two for each CSS pixel, and not many more than the scan has.
-    const scan = Math.min(img.naturalWidth / box.width, img.naturalHeight / box.height);
-    const dots = Math.max(k0, Math.min(window.devicePixelRatio || 1, 2, scan * 1.4, Math.sqrt(MAX_DOTS / (box.width * box.height))));
+    const scan = await (first ?? open()); first = null;
+    const detail = Math.min(scan.width / box.width, scan.height / box.height);
+    const dots = Math.max(k0, Math.min(dpr, 2, detail * 1.4, Math.sqrt(MAX_DOTS / (box.width * box.height))));
     const cw = Math.ceil(box.width * dots - 0.01), ch = Math.ceil(box.height * dots - 0.01);
-    const small = await cover(img, nw, nh, focus), full = await cover(img, cw, ch, focus);
-    bctx.drawImage(small, 0, 0);
-    const px = bctx.getImageData(0, 0, nw, nh).data, found = await strokeField(px, nw, nh, Math.round(4 * k1));
+    const small = await cover(scan, nw, nh, focus), full = await cover(scan, cw, ch, focus);
+    if ("close" in scan.image) scan.image.close();
+    const base = pen(sheet(nw, nh), { willReadFrequently: true });
+    base.drawImage(small, 0, 0);
+    const px = base.getImageData(0, 0, nw, nh).data, found = await strokeField(px, nw, nh, Math.round(4 * k1));
     if (mine !== turn || gone()) return; // the window has changed again in the meantime
     // From here on everything happens at once, so the canvas never shows half a painting.
     dense = k1; w = nw; h = nh; pixels = px; field = found;
     canvas.width = cw; canvas.height = ch;
     // Exactly as large as its dots are on screen: stretched by even half a dot it would be soft.
-    canvas.style.width = `${cw / dots}px`; canvas.style.height = `${ch / dots}px`;
+    says.size(cw / dots, ch / dots);
     gl.viewport(0, 0, cw, ch);
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, full);
@@ -230,22 +247,18 @@ async function startPainting(canvas: HTMLCanvasElement, img: HTMLImageElement, f
     for (let i = 0; i < n; i++) { spawn(i); life[i] *= Math.random(); }
   };
   await fit();
-  if (gone()) return null;
+  if (gone()) { free(); return null; }
 
-  let visible = true, raf = 0, ready = false, last = 0;
+  let raf = 0, ready = false, last = 0;
+  // Said two frames later, when what was drawn is on the screen for sure.
+  const tell = () => requestAnimationFrame(() => requestAnimationFrame(() => { if (!gone()) says.ready(); }));
   const step = () => {
     // Old trails melt back into the painting.
     drawFade(fadeRate);
-    // Find the pointer on this canvas. Read every step, because scrolling moves the painting
-    // under a resting pointer.
     reach = 0;
-    if (pointerOn) {
-      const box = canvas.getBoundingClientRect();
-      if (box.width && pointerX >= box.left && pointerX <= box.right && pointerY >= box.top && pointerY <= box.bottom) {
-        const scale = w / box.width;
-        swirlX = (pointerX - box.left) * scale; swirlY = (pointerY - box.top) * (h / box.height);
-        reach = Math.min(SWIRL_RADIUS, box.width * SWIRL_WIDTH_SHARE) * scale;
-      }
+    if (pointer) {
+      swirlX = pointer.x * w; swirlY = pointer.y * h;
+      reach = (Math.min(SWIRL_RADIUS, pointer.width * SWIRL_WIDTH_SHARE) * w) / pointer.width;
     }
     // Move every stroke along the paint and lay it down as a thin quad from where it was.
     const v0 = 0.82 * speed * dense, half = (strokeWidth * dense) / 2;
@@ -285,38 +298,20 @@ async function startPainting(canvas: HTMLCanvasElement, img: HTMLImageElement, f
     gl.enableVertexAttribArray(sPos); gl.vertexAttribPointer(sPos, 2, gl.FLOAT, false, 20, 0);
     gl.enableVertexAttribArray(sCol); gl.vertexAttribPointer(sCol, 3, gl.FLOAT, false, 20, 8);
     gl.drawArrays(gl.TRIANGLES, 0, m / 5);
-    if (!ready) { ready = true; onReady(); }
+    if (!ready) { ready = true; tell(); }
   };
   const frame = (ms: number) => {
     // 30 steps a second is plenty for slow paint.
-    if (visible && ms - last > 31) { step(); last = ms; }
+    if (ms - last > 31) { step(); last = ms; }
     raf = requestAnimationFrame(frame);
   };
-  const io = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; });
-  io.observe(canvas);
-  if (reduced) onReady(); else raf = requestAnimationFrame(frame);
-
-  let t: ReturnType<typeof setTimeout>;
-  const onResize = () => { clearTimeout(t); t = setTimeout(fit, 200); };
-  window.addEventListener("resize", onResize);
-
-  // Follow the pointer on the window, not the canvas, because text can lie over a painting.
-  // A finger only counts while it is down; a mouse counts until it leaves the page.
-  const onPoint = (e: PointerEvent) => { pointerX = e.clientX; pointerY = e.clientY; pointerOn = true; };
-  const onLift = (e: PointerEvent) => { if (e.pointerType !== "mouse") pointerOn = false; };
-  const onLeave = () => { pointerOn = false; };
-  const root = document.documentElement;
-  if (!reduced) {
-    window.addEventListener("pointermove", onPoint, { passive: true });
-    window.addEventListener("pointerdown", onPoint, { passive: true });
-    window.addEventListener("pointerup", onLift);
-    window.addEventListener("pointercancel", onLift);
-    root.addEventListener("pointerleave", onLeave);
-  }
-  return () => {
-    cancelAnimationFrame(raf); io.disconnect(); clearTimeout(t); window.removeEventListener("resize", onResize);
-    window.removeEventListener("pointermove", onPoint); window.removeEventListener("pointerdown", onPoint);
-    window.removeEventListener("pointerup", onLift); window.removeEventListener("pointercancel", onLift);
-    root.removeEventListener("pointerleave", onLeave);
-  };
+  const rest = () => { cancelAnimationFrame(raf); raf = 0; };
+  flow.fit = () => { fit().catch(() => {}); };
+  flow.fit(room()); // in case the page has changed its size in the meantime
+  flow.point = (p) => { pointer = p; };
+  flow.show = (on) => { if (look.still) return; if (!on) rest(); else if (!raf) raf = requestAnimationFrame(frame); };
+  // The graphics chip can be taken away, for example when a phone needs it. Then the plain picture comes back.
+  canvas.addEventListener("webglcontextlost", () => { flow.show = () => {}; rest(); if (!gone()) says.lost(); });
+  if (look.still) tell(); else if (seen()) flow.show(true);
+  return () => { flow.show = () => {}; rest(); free(); };
 }

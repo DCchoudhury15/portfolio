@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { flowPainting } from "@/lib/livingPainting";
+import { flowPainting } from "@/lib/flowPainting";
 import type { Painting } from "@/lib/paintings";
 
 /**
@@ -10,18 +10,24 @@ import type { Painting } from "@/lib/paintings";
  */
 export default function LivingPainting({ p, className, alt, speed = 1, eager = false }: { p: Painting; className?: string; alt: string; speed?: number; eager?: boolean }) {
   const img = useRef<HTMLImageElement>(null);
-  const canvas = useRef<HTMLCanvasElement>(null);
+  const place = useRef<HTMLSpanElement>(null);
   const [live, setLive] = useState(false);
 
   useEffect(() => {
-    const im = img.current, cv = canvas.current;
-    if (!im || !cv) return;
+    const im = img.current, box = place.current;
+    if (!im || !box) return;
     const [fx, fy] = p.focus.split(" ").map((v) => parseFloat(v) / 100);
+    // A new canvas every time: once a canvas is given to a worker, it cannot be given again.
+    const cv = document.createElement("canvas");
+    cv.className = className ?? ""; cv.style.visibility = "hidden";
     let stop: (() => void) | null = null;
-    const start = () => { stop = flowPainting(cv, im, [fx, fy], speed, () => setLive(true), p.strokes); };
+    const start = () => {
+      box.replaceChildren(cv);
+      stop = flowPainting(cv, im, { focus: [fx, fy], speed, vivid: p.strokes ?? 1 }, (on) => { cv.style.visibility = on ? "" : "hidden"; setLive(on); });
+    };
     if (im.complete && im.naturalWidth) start(); else im.addEventListener("load", start, { once: true });
-    return () => { im.removeEventListener("load", start); stop?.(); };
-  }, [p, speed]);
+    return () => { im.removeEventListener("load", start); stop?.(); cv.remove(); setLive(false); };
+  }, [p, speed, className]);
 
   return (
     <>
@@ -30,9 +36,9 @@ export default function LivingPainting({ p, className, alt, speed = 1, eager = f
         <source type="image/avif" srcSet={p.src.replace(".jpg", ".avif")} />
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img ref={img} className={className} src={p.src} alt={alt} title={alt ? `${p.title}, ${p.artist}, ${p.year}` : undefined}
-          loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "high" : undefined} decoding="async" style={{ objectPosition: p.focus, visibility: live ? "hidden" : undefined }} />
+          loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "high" : "low"} decoding="async" style={{ objectPosition: p.focus, visibility: live ? "hidden" : undefined, ...(p.tiny && { background: `url(${p.tiny}) ${p.focus} / cover` }) }} />
       </picture>
-      <canvas ref={canvas} className={className} aria-hidden="true" style={{ visibility: live ? undefined : "hidden" }} />
+      <span ref={place} aria-hidden="true" style={{ display: "contents" }} />
     </>
   );
 }
